@@ -68,6 +68,12 @@ export default function LoanTable({
   onResetFilters,
   hasActiveFilters,
 }) {
+  const handleRowClick = (loan) => {
+    if (typeof window !== 'undefined' && window.getSelection?.().toString()) {
+      return;
+    }
+    onOpenDetail(loan);
+  };
   if (loading && loans.length === 0) {
     return (
       <div className="p-12 text-center text-sm text-[#78716C]">
@@ -132,7 +138,11 @@ export default function LoanTable({
               const badge = STATUS_BADGE_STYLES[loan.display_status] || STATUS_BADGE_STYLES.PENDING;
 
               return (
-                <tr key={loan.id} className={`${rowBg} transition-colors`}>
+                <tr
+                  key={loan.id}
+                  onClick={() => handleRowClick(loan)}
+                  className={`${rowBg} transition-colors cursor-pointer group`}
+                >
                   <td
                     className={`py-3 px-3 whitespace-nowrap font-medium ${rail} ${
                       isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'
@@ -140,8 +150,11 @@ export default function LoanTable({
                   >
                     <button
                       type="button"
-                      onClick={() => onOpenDetail(loan)}
-                      className="text-left hover:text-[#0F766E] hover:underline transition-colors cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDetail(loan);
+                      }}
+                      className="text-left hover:text-[#0F766E] group-hover:text-[#0F766E] hover:underline group-hover:underline transition-colors cursor-pointer"
                       title="คลิกเพื่อดูรายละเอียดคนกู้"
                     >
                       {loan.borrower_name}
@@ -150,6 +163,7 @@ export default function LoanTable({
                   <td className="py-3 px-2 whitespace-nowrap">
                     <a
                       href={formatTelHref(loan.phone)}
+                      onClick={(e) => e.stopPropagation()}
                       className="inline-flex items-center gap-1 font-figure text-xs text-[#0F766E] hover:underline"
                     >
                       <Phone className="w-4 h-4 text-[#78716C]" strokeWidth={1.5} />
@@ -206,13 +220,19 @@ export default function LoanTable({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onOpenDetail(loan)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDetail(loan);
+                      }}
                       className="block mt-1 text-[11px] font-figure text-[#0F766E] hover:underline cursor-pointer"
                     >
                       งวด {paidCount}/{count}
                     </button>
                   </td>
-                  <td className="py-3 px-3 whitespace-nowrap text-right">
+                  <td
+                    className="py-3 px-3 whitespace-nowrap text-right"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div className="inline-flex items-center justify-end gap-1">
                       {!isPaid && (
                         <button
@@ -260,13 +280,20 @@ export default function LoanTable({
           const badge = STATUS_BADGE_STYLES[loan.display_status] || STATUS_BADGE_STYLES.PENDING;
 
           return (
-            <div key={loan.id} className={`p-4 space-y-3 ${rowBg} ${rail}`}>
+            <div
+              key={loan.id}
+              onClick={() => handleRowClick(loan)}
+              className={`p-4 space-y-3 ${rowBg} ${rail} cursor-pointer group`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <button
                     type="button"
-                    onClick={() => onOpenDetail(loan)}
-                    className={`text-left text-sm font-medium hover:text-[#0F766E] hover:underline transition-colors cursor-pointer ${
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenDetail(loan);
+                    }}
+                    className={`text-left text-sm font-medium hover:text-[#0F766E] group-hover:text-[#0F766E] hover:underline group-hover:underline transition-colors cursor-pointer ${
                       isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'
                     }`}
                   >
@@ -275,6 +302,7 @@ export default function LoanTable({
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#57534E]">
                     <a
                       href={formatTelHref(loan.phone)}
+                      onClick={(e) => e.stopPropagation()}
                       className="inline-flex items-center gap-2 font-figure text-[#0F766E] hover:underline"
                     >
                       <Phone className="w-4 h-4 text-[#78716C]" strokeWidth={1.5} />
@@ -326,13 +354,19 @@ export default function LoanTable({
               <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => onOpenDetail(loan)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDetail(loan);
+                  }}
                   className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#0F766E] text-xs font-medium font-figure cursor-pointer"
                 >
                   ตารางงวด {paidCount}/{count}
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div
+                  className="flex items-center gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {!isPaid && (
                     <button
                       type="button"
