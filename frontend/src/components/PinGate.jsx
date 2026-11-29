@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Lock, Delete, ArrowRight, ShieldCheck } from 'lucide-react';
 import { api } from '../services/api';
 
-export default function PinGate({ demoMode, initialMessage, onAuthenticated }) {
+export default function PinGate({ demoMode, staticDemo = false, initialMessage, onAuthenticated }) {
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialMessage || '');
@@ -164,9 +164,11 @@ export default function PinGate({ demoMode, initialMessage, onAuthenticated }) {
         <div className="mt-5 pt-4 border-t border-[#E7E5E0] flex items-center justify-center gap-2 text-xs text-[#78716C]">
           <ShieldCheck className="w-4 h-4 text-[#0F766E]" strokeWidth={1.5} />
           <span>
-            {demoMode
-              ? 'Demo Mode • ใช้รหัส APP_PIN จากไฟล์ .env'
-              : 'ป้องกันด้วย PIN + JWT • Asia/Bangkok'}
+            {staticDemo
+              ? `โหมดทดลองบนเบราว์เซอร์ • รหัส PIN ทดลอง: ${import.meta.env.VITE_DEMO_PIN || '123456'}`
+              : demoMode
+                ? 'Demo Mode • ใช้รหัส APP_PIN จากไฟล์ .env'
+                : 'ป้องกันด้วย PIN + JWT • Asia/Bangkok'}
           </span>
         </div>
       </div>

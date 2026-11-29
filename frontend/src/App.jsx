@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import {
   api,
+  IS_STATIC_DEMO,
   getStoredToken,
   setStoredToken,
   clearStoredToken,
@@ -292,6 +293,7 @@ export default function App() {
     return (
       <PinGate
         demoMode={demoMode}
+        staticDemo={IS_STATIC_DEMO}
         initialMessage={pinMessage}
         onAuthenticated={handleAuthenticated}
       />
@@ -313,7 +315,11 @@ export default function App() {
               </h1>
               <p className="text-xs text-[#78716C] truncate">
                 {todayBangkok ? `วันนี้ ${formatThaiDate(todayBangkok)}` : 'Asia/Bangkok'} (UTC+7)
-                {demoMode ? ' • โหมดทดลอง' : ''}
+                {IS_STATIC_DEMO
+                  ? ' • โหมดทดลอง (เบราว์เซอร์)'
+                  : demoMode
+                    ? ' • โหมดทดลอง'
+                    : ''}
               </p>
             </div>
           </div>

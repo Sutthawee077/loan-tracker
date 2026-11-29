@@ -1,4 +1,8 @@
+import { staticDemoApi } from './staticDemoApi';
+
 const TOKEN_STORAGE_KEY = 'loan_tracker_jwt';
+
+export const IS_STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true';
 
 let unauthorizedHandler = null;
 
@@ -60,7 +64,7 @@ async function request(path, options = {}) {
   return data;
 }
 
-export const api = {
+const serverApi = {
   getAuthConfig() {
     return request('/api/auth/config', { auth: false });
   },
@@ -117,3 +121,5 @@ export const api = {
     return request('/api/jobs/demo-line-logs');
   },
 };
+
+export const api = IS_STATIC_DEMO ? staticDemoApi : serverApi;

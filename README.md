@@ -39,3 +39,10 @@
    - **Method:** `POST`
    - **URL:** `https://<your-domain>/api/jobs/daily-reminder`
    - **Header:** `x-cron-secret: <ค่า CRON_SECRET ใน .env>`
+
+## การเปิด Static Demo บน GitHub Pages
+
+โปรเจกต์มี GitHub Actions Workflow ([.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml)) สำหรับ build หน้าเว็บในโหมดทดลองบนเบราว์เซอร์ (`localStorage`):
+1. ไปที่ GitHub Repository → **Settings** → **Pages**
+2. ตรง **Build and deployment → Source** เลือก **GitHub Actions**
+3. เมื่อ push โค้ดขึ้น `main` เว็บจะเปิดได้ที่ `https://sutthawee077.github.io/loan-tracker/` (PIN ทดลอง: `123456`)
