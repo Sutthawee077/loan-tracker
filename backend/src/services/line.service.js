@@ -134,6 +134,12 @@ function buildLoanCreatedFlexMessage(loan) {
         buildKeyValueRow('ยอดรวมทั้งสัญญา', formatBaht(loan.total_amount), '#0F766E', true),
         { type: 'separator', margin: 'md', color: '#E7E5E0' },
         ...scheduleRows,
+        ...(loan.note
+          ? [
+              { type: 'separator', margin: 'md', color: '#E7E5E0' },
+              buildKeyValueRow('หมายเหตุ', loan.note, '#57534E'),
+            ]
+          : []),
       ],
     },
     footer: {

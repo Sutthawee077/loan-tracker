@@ -41,6 +41,13 @@ export function getTodayBangkokClient() {
 }
 
 export function getNowBangkokFormatted() {
+  return formatBangkokDateTime(new Date().toISOString());
+}
+
+export function formatBangkokDateTime(isoString) {
+  if (!isoString) return '-';
+  const dt = new Date(isoString);
+  if (Number.isNaN(dt.getTime())) return '-';
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: BANGKOK_TZ,
     year: 'numeric',
@@ -49,7 +56,7 @@ export function getNowBangkokFormatted() {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
-  }).formatToParts(new Date());
+  }).formatToParts(dt);
 
   const map = {};
   for (const p of parts) {

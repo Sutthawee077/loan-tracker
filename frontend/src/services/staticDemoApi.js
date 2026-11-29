@@ -9,8 +9,8 @@ import {
   diffDaysYmd,
 } from '../utils/format';
 
-const LOANS_STORAGE_KEY = 'loan_tracker_static_loans_v2';
-const LINE_LOGS_STORAGE_KEY = 'loan_tracker_static_line_logs_v2';
+const LOANS_STORAGE_KEY = 'loan_tracker_static_loans_v3';
+const LINE_LOGS_STORAGE_KEY = 'loan_tracker_static_line_logs_v3';
 const MAX_LOGS = 25;
 
 const STATUS_LABELS = {
@@ -110,6 +110,7 @@ function buildSeedLoans() {
       interest: 3600,
       loan_date: addDaysYmd(today, -65),
       installment_count: 6,
+      note: 'โอนเข้าบัญชี กสิกรไทย xxx-x-x4521-x • สะดวกโอนช่วงเย็นหลัง 17:00 น.',
       dueDates: somchaiDates,
       paidThrough: 1,
     },
@@ -121,6 +122,7 @@ function buildSeedLoans() {
       interest: 2250,
       loan_date: addDaysYmd(today, -32),
       installment_count: 1,
+      note: 'นัดเก็บเงินสดที่หน้าร้านซอย 4 (ติดต่อเบอร์สำรองผ่านผู้ค้ำได้)',
       dueDates: wipaweeDates,
       paidThrough: 0,
     },
@@ -132,6 +134,7 @@ function buildSeedLoans() {
       interest: 2700,
       loan_date: addDaysYmd(today, -30),
       installment_count: 6,
+      note: 'โอนพร้อมเพย์ 062-345-6789 ทุกสิ้นเดือน',
       dueDates: kittipongDates,
       paidThrough: 0,
     },
@@ -143,6 +146,7 @@ function buildSeedLoans() {
       interest: 1350,
       loan_date: addDaysYmd(today, -60),
       installment_count: 3,
+      note: 'แจ้งเตือนทาง LINE ก่อนครบกำหนด 1 วัน',
       dueDates: sunisaDates,
       paidThrough: 1,
     },
@@ -154,6 +158,7 @@ function buildSeedLoans() {
       interest: 7200,
       loan_date: addDaysYmd(today, -70),
       installment_count: 12,
+      note: 'ทำสัญญาเงินกู้พร้อมสำเนาบัตรประชาชนแล้ว เก็บแฟ้ม A2',
       dueDates: thanawatDates,
       paidThrough: 2,
     },
@@ -165,6 +170,7 @@ function buildSeedLoans() {
       interest: 1800,
       loan_date: addDaysYmd(today, -5),
       installment_count: 1,
+      note: '',
       dueDates: natchaDates,
       paidThrough: 0,
     },
@@ -176,6 +182,7 @@ function buildSeedLoans() {
       interest: 2250,
       loan_date: addDaysYmd(today, -100),
       installment_count: 3,
+      note: 'ประวัติดี ชำระตรงเวลาทุกงวด',
       dueDates: prayutDates,
       paidThrough: 3,
     },
@@ -202,6 +209,7 @@ function buildSeedLoans() {
       loan_date: item.loan_date,
       due_date: nextUnpaid ? nextUnpaid.due_date : installments[installments.length - 1].due_date,
       installment_count: item.installment_count,
+      note: item.note || '',
       status: nextUnpaid ? 'PENDING' : 'PAID',
       installments,
       created_at: nowIso,
@@ -294,6 +302,7 @@ function enrichLoan(loan, today = getTodayBangkokClient()) {
 
   return {
     ...loan,
+    note: typeof loan.note === 'string' ? loan.note : '',
     due_date: nextDueDate,
     installment_count: installmentCount,
     installments,
@@ -430,6 +439,8 @@ function validatePayload(body = {}) {
   const interest = Number(body.interest);
   const installmentCount =
     body.installment_count === undefined ? 1 : Number(body.installment_count);
+  const noteRaw =
+    body.note === undefined || body.note === null ? '' : String(body.note).trim();
   const loanDate = typeof body.loan_date === 'string' ? body.loan_date.trim() : '';
   const dueDate = typeof body.due_date === 'string' ? body.due_date.trim() : '';
   const status = body.status === undefined ? 'PENDING' : String(body.status).trim().toUpperCase();
@@ -452,6 +463,9 @@ function validatePayload(body = {}) {
   if (!Number.isInteger(installmentCount) || installmentCount < 1 || installmentCount > 60) {
     throw createHttpError(400, 'จำนวนงวดต้องเป็นเลขจำนวนเต็มระหว่าง 1 ถึง 60 งวด');
   }
+  if (noteRaw.length > 1000) {
+    throw createHttpError(400, 'หมายเหตุต้องไม่เกิน 1,000 ตัวอักษร');
+  }
   if (!isValidYmd(loanDate) || !isValidYmd(dueDate)) {
     throw createHttpError(400, 'รูปแบบวันที่ไม่ถูกต้อง (YYYY-MM-DD)');
   }
@@ -471,6 +485,7 @@ function validatePayload(body = {}) {
     installment_count: installmentCount,
     loan_date: loanDate,
     due_date: dueDate,
+    note: noteRaw,
     status,
   };
 }
@@ -556,6 +571,12 @@ function buildLoanCreatedFlex(loan) {
           buildKeyValueRow('ยอดรวมทั้งสัญญา', formatCurrency(loan.total_amount), '#0F766E', true),
           { type: 'separator', margin: 'md', color: '#E7E5E0' },
           ...scheduleRows,
+          ...(loan.note
+            ? [
+                { type: 'separator', margin: 'md', color: '#E7E5E0' },
+                buildKeyValueRow('หมายเหตุ', loan.note, '#57534E'),
+              ]
+            : []),
         ],
       },
       footer: {

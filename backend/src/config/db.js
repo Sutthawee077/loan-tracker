@@ -20,7 +20,7 @@ types.setTypeParser(1082, (val) => val);
 types.setTypeParser(1700, (val) => (val === null ? null : parseFloat(val)));
 
 const DEMO_DATA_PATH = path.resolve(__dirname, '../../data/demo-loans.json');
-const DEMO_STORE_VERSION = 2;
+const DEMO_STORE_VERSION = 3;
 
 let pool = null;
 
@@ -123,6 +123,7 @@ function buildDemoSeedLoans() {
       interest: 3600,
       loan_date: addDaysYmd(today, -65),
       installment_count: 6,
+      note: 'โอนเข้าบัญชี กสิกรไทย xxx-x-x4521-x • สะดวกโอนช่วงเย็นหลัง 17:00 น.',
       dueDates: somchaiDates,
       paidThrough: 1,
     },
@@ -134,6 +135,7 @@ function buildDemoSeedLoans() {
       interest: 2250,
       loan_date: addDaysYmd(today, -32),
       installment_count: 1,
+      note: 'นัดเก็บเงินสดที่หน้าร้านซอย 4 (ติดต่อเบอร์สำรองผ่านผู้ค้ำได้)',
       dueDates: wipaweeDates,
       paidThrough: 0,
     },
@@ -145,6 +147,7 @@ function buildDemoSeedLoans() {
       interest: 2700,
       loan_date: addDaysYmd(today, -30),
       installment_count: 6,
+      note: 'โอนพร้อมเพย์ 062-345-6789 ทุกสิ้นเดือน',
       dueDates: kittipongDates,
       paidThrough: 0,
     },
@@ -156,6 +159,7 @@ function buildDemoSeedLoans() {
       interest: 1350,
       loan_date: addDaysYmd(today, -60),
       installment_count: 3,
+      note: 'แจ้งเตือนทาง LINE ก่อนครบกำหนด 1 วัน',
       dueDates: sunisaDates,
       paidThrough: 1,
     },
@@ -167,6 +171,7 @@ function buildDemoSeedLoans() {
       interest: 7200,
       loan_date: addDaysYmd(today, -70),
       installment_count: 12,
+      note: 'ทำสัญญาเงินกู้พร้อมสำเนาบัตรประชาชนแล้ว เก็บแฟ้ม A2',
       dueDates: thanawatDates,
       paidThrough: 2,
     },
@@ -178,6 +183,7 @@ function buildDemoSeedLoans() {
       interest: 1800,
       loan_date: addDaysYmd(today, -5),
       installment_count: 1,
+      note: '',
       dueDates: natchaDates,
       paidThrough: 0,
     },
@@ -189,6 +195,7 @@ function buildDemoSeedLoans() {
       interest: 2250,
       loan_date: addDaysYmd(today, -100),
       installment_count: 3,
+      note: 'ประวัติดี ชำระตรงเวลาทุกงวด',
       dueDates: prayutDates,
       paidThrough: 3,
     },
@@ -217,6 +224,7 @@ function buildDemoSeedLoans() {
       loan_date: item.loan_date,
       due_date: nextUnpaid ? nextUnpaid.due_date : installments[installments.length - 1].due_date,
       installment_count: item.installment_count,
+      note: item.note || '',
       status: allPaid ? 'PAID' : 'PENDING',
       installments,
       created_at: nowIso,
@@ -352,6 +360,7 @@ function normalizeRow(row, installmentsInput) {
     loan_date: String(row.loan_date).slice(0, 10),
     due_date: effectiveDueDate,
     installment_count: Number(row.installment_count || installments.length),
+    note: typeof row.note === 'string' ? row.note : '',
     status: effectiveStatus,
     installments,
     created_at: row.created_at,
@@ -383,7 +392,7 @@ async function findAllLoans() {
     const p = getPool();
     const { rows } = await p.query(
       `SELECT id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-              loan_date, due_date, installment_count, status, created_at, updated_at
+              loan_date, due_date, installment_count, note, status, created_at, updated_at
        FROM loans
        ORDER BY due_date ASC, created_at DESC`
     );
@@ -401,7 +410,7 @@ async function findLoanById(id) {
     const p = getPool();
     const { rows } = await p.query(
       `SELECT id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-              loan_date, due_date, installment_count, status, created_at, updated_at
+              loan_date, due_date, installment_count, note, status, created_at, updated_at
        FROM loans
        WHERE id = $1`,
       [id]
@@ -418,6 +427,7 @@ async function insertLoan(payload) {
   const id = crypto.randomUUID();
   const installmentCount = Math.max(1, Math.min(60, Math.floor(Number(payload.installment_count) || 1)));
   const status = payload.status === 'PAID' ? 'PAID' : 'PENDING';
+  const note = typeof payload.note === 'string' ? payload.note.trim() : '';
   const totalAmount = Number((payload.principal + payload.interest).toFixed(2));
   const schedule = generateInstallmentSchedule({
     totalAmount,
@@ -437,10 +447,10 @@ async function insertLoan(payload) {
       const { rows } = await client.query(
         `INSERT INTO loans (
            id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-           loan_date, due_date, installment_count, status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           loan_date, due_date, installment_count, note, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, status, created_at, updated_at`,
+                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
         [
           id,
           payload.borrower_name,
@@ -452,6 +462,7 @@ async function insertLoan(payload) {
           payload.loan_date,
           schedule[0].due_date,
           installmentCount,
+          note,
           status,
         ]
       );
@@ -486,6 +497,7 @@ async function insertLoan(payload) {
     loan_date: payload.loan_date,
     due_date: schedule[0].due_date,
     installment_count: installmentCount,
+    note,
     status,
     installments: schedule,
     created_at: nowIso,
@@ -558,6 +570,10 @@ async function updateLoan(id, payload) {
   if (!existing) return null;
 
   const totalAmount = Number((payload.principal + payload.interest).toFixed(2));
+  const note =
+    payload.note !== undefined
+      ? String(payload.note || '').trim()
+      : existing.note || '';
   const { installmentCount, installments, effectiveStatus, effectiveDueDate } =
     buildUpdatedSchedule(existing, payload, totalAmount);
 
@@ -576,11 +592,12 @@ async function updateLoan(id, payload) {
              loan_date = $8,
              due_date = $9,
              installment_count = $10,
-             status = $11,
+             note = $11,
+             status = $12,
              updated_at = NOW()
          WHERE id = $1
          RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, status, created_at, updated_at`,
+                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
         [
           id,
           payload.borrower_name,
@@ -592,6 +609,7 @@ async function updateLoan(id, payload) {
           payload.loan_date,
           effectiveDueDate,
           installmentCount,
+          note,
           effectiveStatus,
         ]
       );
@@ -637,6 +655,7 @@ async function updateLoan(id, payload) {
     loan_date: payload.loan_date,
     due_date: effectiveDueDate,
     installment_count: installmentCount,
+    note,
     status: effectiveStatus,
     installments,
     updated_at: new Date().toISOString(),
@@ -657,7 +676,7 @@ async function markLoanPaid(id) {
          SET status = 'PAID', updated_at = NOW()
          WHERE id = $1
          RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, status, created_at, updated_at`,
+                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
         [id]
       );
       if (!rows[0]) {
@@ -748,7 +767,7 @@ async function toggleInstallmentStatus(loanId, installmentNo) {
          SET status = $2, due_date = $3, updated_at = NOW()
          WHERE id = $1
          RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, status, created_at, updated_at`,
+                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
         [loanId, nextLoanStatus, nextDueDate]
       );
 

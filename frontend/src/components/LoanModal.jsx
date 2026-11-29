@@ -26,6 +26,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
     installment_count: '1',
     loan_date: '',
     due_date: '',
+    note: '',
     status: 'PENDING',
   });
   const [error, setError] = useState('');
@@ -44,6 +45,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
         installment_count: String(editingLoan.installment_count || 1),
         loan_date: editingLoan.loan_date || getTodayBangkokClient(),
         due_date: firstDueDate || getTodayBangkokClient(),
+        note: editingLoan.note || '',
         status: editingLoan.status === 'PAID' ? 'PAID' : 'PENDING',
       });
     } else {
@@ -57,6 +59,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
         installment_count: '1',
         loan_date: today,
         due_date: addDaysYmd(today, 30),
+        note: '',
         status: 'PENDING',
       });
     }
@@ -143,6 +146,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
         installment_count: installmentCountNum,
         loan_date: form.loan_date,
         due_date: form.due_date,
+        note: form.note.trim(),
         status: form.status,
       });
     } catch (err) {
@@ -152,7 +156,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 overflow-y-auto"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/35 p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="loan-modal-title"
@@ -373,6 +377,21 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
                 value={form.due_date}
                 onChange={(e) => updateField('due_date', e.target.value)}
                 className="w-full h-10 px-3 text-sm font-figure bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="loan_note" className="block text-xs font-medium text-[#57534E] mb-1">
+                หมายเหตุเพิ่มเติม
+              </label>
+              <textarea
+                id="loan_note"
+                rows={2}
+                maxLength={1000}
+                value={form.note}
+                onChange={(e) => updateField('note', e.target.value)}
+                placeholder="เช่น บัญชีรับโอน, ที่อยู่, หรือเงื่อนไขเพิ่มเติม"
+                className="w-full px-3 py-2 text-sm bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors resize-y"
               />
             </div>
 

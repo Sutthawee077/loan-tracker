@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS loans (
   loan_date DATE NOT NULL,
   due_date DATE NOT NULL,
   installment_count INTEGER NOT NULL DEFAULT 1 CHECK (installment_count >= 1 AND installment_count <= 60),
+  note TEXT NOT NULL DEFAULT '',
   status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PAID')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -16,6 +17,9 @@ CREATE TABLE IF NOT EXISTS loans (
 
 ALTER TABLE loans
   ADD COLUMN IF NOT EXISTS installment_count INTEGER NOT NULL DEFAULT 1;
+
+ALTER TABLE loans
+  ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS loan_installments (
   id UUID PRIMARY KEY,

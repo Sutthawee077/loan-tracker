@@ -20,7 +20,7 @@ import SummaryCards from './components/SummaryCards';
 import SearchFilterBar from './components/SearchFilterBar';
 import LoanTable from './components/LoanTable';
 import LoanModal from './components/LoanModal';
-import InstallmentModal from './components/InstallmentModal';
+import LoanDetailDrawer from './components/LoanDetailDrawer';
 import ConfirmDialog from './components/ConfirmDialog';
 import LinePreviewDrawer from './components/LinePreviewDrawer';
 
@@ -60,7 +60,7 @@ export default function App() {
   const [editingLoan, setEditingLoan] = useState(null);
   const [savingLoan, setSavingLoan] = useState(false);
 
-  const [installmentLoan, setInstallmentLoan] = useState(null);
+  const [detailLoan, setDetailLoan] = useState(null);
   const [togglingInstallmentNo, setTogglingInstallmentNo] = useState(null);
 
   const [confirmState, setConfirmState] = useState({
@@ -173,6 +173,7 @@ export default function App() {
     clearStoredToken();
     setAuthenticated(false);
     setLoans([]);
+    setDetailLoan(null);
     setDrawerOpen(false);
     setPinMessage('');
   }
@@ -191,7 +192,10 @@ export default function App() {
     setSavingLoan(true);
     try {
       if (editingLoan) {
-        await api.updateLoan(editingLoan.id, payload);
+        const updated = await api.updateLoan(editingLoan.id, payload);
+        if (detailLoan && detailLoan.id === editingLoan.id) {
+          setDetailLoan(updated.loan);
+        }
         showToast(`บันทึกการแก้ไขข้อมูล ${payload.borrower_name} แล้ว`);
       } else {
         const created = await api.createLoan(payload);
@@ -238,14 +242,14 @@ export default function App() {
     try {
       if (type === 'pay') {
         const res = await api.markLoanPaid(loan.id);
-        if (installmentLoan && installmentLoan.id === loan.id) {
-          setInstallmentLoan(res.loan);
+        if (detailLoan && detailLoan.id === loan.id) {
+          setDetailLoan(res.loan);
         }
         showToast(`ปิดยอดรายการ ${loan.borrower_name} เรียบร้อยแล้ว`);
       } else if (type === 'delete') {
         await api.deleteLoan(loan.id);
-        if (installmentLoan && installmentLoan.id === loan.id) {
-          setInstallmentLoan(null);
+        if (detailLoan && detailLoan.id === loan.id) {
+          setDetailLoan(null);
         }
         showToast(`ลบรายการ ${loan.borrower_name} เรียบร้อยแล้ว`);
       }
@@ -261,7 +265,7 @@ export default function App() {
     setTogglingInstallmentNo(installmentNo);
     try {
       const result = await api.toggleInstallment(loanId, installmentNo);
-      setInstallmentLoan(result.loan);
+      setDetailLoan(result.loan);
       if (result.toggled?.status === 'PAID') {
         if (result.loan.status === 'PAID') {
           showToast(`ชำระครบทุกงวดของ ${result.loan.borrower_name} และปิดยอดแล้ว`);
@@ -306,6 +310,7 @@ export default function App() {
     setResettingDemo(true);
     try {
       await api.resetDemoData();
+      setDetailLoan(null);
       setSearch('');
       setStatusFilter('ALL');
       await fetchLoans('', 'ALL');
@@ -422,7 +427,7 @@ export default function App() {
             onEdit={handleOpenEditModal}
             onDelete={handleAskDelete}
             onMarkPaid={handleAskMarkPaid}
-            onOpenInstallments={(loan) => setInstallmentLoan(loan)}
+            onOpenDetail={(loan) => setDetailLoan(loan)}
             hasActiveFilters={Boolean(search.trim() || statusFilter !== 'ALL')}
             onResetFilters={() => {
               setSearch('');
@@ -440,13 +445,16 @@ export default function App() {
         onSubmit={handleSaveLoan}
       />
 
-      <InstallmentModal
-        open={Boolean(installmentLoan)}
-        loan={installmentLoan}
+      <LoanDetailDrawer
+        open={Boolean(detailLoan)}
+        loan={detailLoan}
         togglingNo={togglingInstallmentNo}
-        onClose={() => setInstallmentLoan(null)}
+        disableEscape={modalOpen || confirmState.open}
+        onClose={() => setDetailLoan(null)}
         onToggleInstallment={handleToggleInstallment}
-        onCloseRemaining={(loan) => handleAskMarkPaid(loan)}
+        onEdit={handleOpenEditModal}
+        onMarkPaid={handleAskMarkPaid}
+        onDelete={handleAskDelete}
       />
 
       <ConfirmDialog

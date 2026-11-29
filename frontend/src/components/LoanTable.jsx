@@ -64,7 +64,7 @@ export default function LoanTable({
   onEdit,
   onDelete,
   onMarkPaid,
-  onOpenInstallments,
+  onOpenDetail,
   onResetFilters,
   hasActiveFilters,
 }) {
@@ -138,7 +138,14 @@ export default function LoanTable({
                       isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'
                     }`}
                   >
-                    {loan.borrower_name}
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail(loan)}
+                      className="text-left hover:text-[#0F766E] hover:underline transition-colors cursor-pointer"
+                      title="คลิกเพื่อดูรายละเอียดคนกู้"
+                    >
+                      {loan.borrower_name}
+                    </button>
                   </td>
                   <td className="py-3 px-2 whitespace-nowrap">
                     <a
@@ -199,7 +206,7 @@ export default function LoanTable({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onOpenInstallments(loan)}
+                      onClick={() => onOpenDetail(loan)}
                       className="block mt-1 text-[11px] font-figure text-[#0F766E] hover:underline cursor-pointer"
                     >
                       งวด {paidCount}/{count}
@@ -256,9 +263,15 @@ export default function LoanTable({
             <div key={loan.id} className={`p-4 space-y-3 ${rowBg} ${rail}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className={`text-sm font-medium ${isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'}`}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(loan)}
+                    className={`text-left text-sm font-medium hover:text-[#0F766E] hover:underline transition-colors cursor-pointer ${
+                      isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'
+                    }`}
+                  >
                     {loan.borrower_name}
-                  </h3>
+                  </button>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#57534E]">
                     <a
                       href={formatTelHref(loan.phone)}
@@ -313,7 +326,7 @@ export default function LoanTable({
               <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => onOpenInstallments(loan)}
+                  onClick={() => onOpenDetail(loan)}
                   className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#0F766E] text-xs font-medium font-figure cursor-pointer"
                 >
                   ตารางงวด {paidCount}/{count}

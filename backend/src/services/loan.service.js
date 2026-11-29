@@ -164,6 +164,8 @@ function validateLoanInput(body = {}) {
   const dueDate = typeof body.due_date === 'string' ? body.due_date.trim() : '';
   const installmentCount =
     body.installment_count === undefined ? 1 : Number(body.installment_count);
+  const noteRaw =
+    body.note === undefined || body.note === null ? '' : String(body.note).trim();
   const status = body.status === undefined ? 'PENDING' : String(body.status).trim().toUpperCase();
 
   if (!borrowerName || borrowerName.length > 150) {
@@ -183,6 +185,9 @@ function validateLoanInput(body = {}) {
   }
   if (!Number.isInteger(installmentCount) || installmentCount < 1 || installmentCount > 60) {
     return { valid: false, error: 'จำนวนงวดต้องเป็นเลขจำนวนเต็มระหว่าง 1 ถึง 60 งวด' };
+  }
+  if (noteRaw.length > 1000) {
+    return { valid: false, error: 'หมายเหตุต้องไม่เกิน 1,000 ตัวอักษร' };
   }
   if (!isValidYmd(loanDate)) {
     return { valid: false, error: 'รูปแบบวันที่กู้ไม่ถูกต้อง (YYYY-MM-DD)' };
@@ -208,6 +213,7 @@ function validateLoanInput(body = {}) {
       installment_count: installmentCount,
       loan_date: loanDate,
       due_date: dueDate,
+      note: noteRaw,
       status,
     },
   };
