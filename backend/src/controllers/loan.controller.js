@@ -1,0 +1,78 @@
+const db = require('../config/db');
+const loanService = require('../services/loan.service');
+const lineService = require('../services/line.service');
+
+async function listLoans(req, res, next) {
+  try {
+    const { search = '', status = 'ALL' } = req.query;
+    const data = await loanService.getPortfolio({ search, status });
+    return res.json(data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function createLoan(req, res, next) {
+  try {
+    const result = await loanService.createLoan(req.body);
+    // Resilient LINE notification: never discard created DB record if LINE fails
+    const lineNotification = await lineService.sendLoanCreatedNotification(result.loan);
+
+    return res.status(201).json({
+      ...result,
+      lineNotification,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateLoan(req, res, next) {
+  try {
+    const result = await loanService.editLoan(req.params.id, req.body);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function payLoan(req, res, next) {
+  try {
+    const result = await loanService.closeLoan(req.params.id);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function deleteLoan(req, res, next) {
+  try {
+    const result = await loanService.removeLoan(req.params.id);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function resetDemoData(req, res, next) {
+  try {
+    if (!db.isDemoMode()) {
+      return res.status(403).json({ error: 'สามารถรีเซ็ตข้อมูลได้เฉพาะใน Demo Mode เท่านั้น' });
+    }
+    db.resetDemoLoans();
+    lineService.clearLineLogs();
+    const data = await loanService.getPortfolio();
+    return res.json(data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = {
+  listLoans,
+  createLoan,
+  updateLoan,
+  payLoan,
+  deleteLoan,
+  resetDemoData,
+};

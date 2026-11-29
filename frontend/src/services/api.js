@@ -1,0 +1,119 @@
+const TOKEN_STORAGE_KEY = 'loan_tracker_jwt';
+
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
+
+export function getStoredToken() {
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setStoredToken(token) {
+  if (token) {
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export function clearStoredToken() {
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+}
+
+async function request(path, options = {}) {
+  const { method = 'GET', body, auth = true } = options;
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+
+  if (auth) {
+    const token = getStoredToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const contentType = response.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await response.json() : null;
+
+  if (!response.ok) {
+    if (response.status === 401 && auth) {
+      clearStoredToken();
+      if (unauthorizedHandler) {
+        unauthorizedHandler(data?.error || 'เซสชันหมดอายุ กรุณากรอกรหัส PIN ใหม่');
+      }
+    }
+    const err = new Error(data?.error || `เกิดข้อผิดพลาด (${response.status})`);
+    err.status = response.status;
+    err.data = data;
+    throw err;
+  }
+
+  return data;
+}
+
+export const api = {
+  getAuthConfig() {
+    return request('/api/auth/config', { auth: false });
+  },
+  verifyPin(pin) {
+    return request('/api/auth/verify', {
+      method: 'POST',
+      body: { pin },
+      auth: false,
+    });
+  },
+  getSession() {
+    return request('/api/auth/session');
+  },
+  getLoans({ search = '', status = 'ALL' } = {}) {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    if (status && status !== 'ALL') params.set('status', status);
+    const qs = params.toString();
+    return request(`/api/loans${qs ? `?${qs}` : ''}`);
+  },
+  createLoan(payload) {
+    return request('/api/loans', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+  updateLoan(id, payload) {
+    return request(`/api/loans/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+  markLoanPaid(id) {
+    return request(`/api/loans/${encodeURIComponent(id)}/pay`, {
+      method: 'PATCH',
+    });
+  },
+  deleteLoan(id) {
+    return request(`/api/loans/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+  resetDemoData() {
+    return request('/api/loans/demo-reset', {
+      method: 'POST',
+    });
+  },
+  triggerDemoDailyReminder() {
+    return request('/api/jobs/demo-daily-reminder', {
+      method: 'POST',
+    });
+  },
+  getDemoLineLogs() {
+    return request('/api/jobs/demo-line-logs');
+  },
+};

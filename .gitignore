@@ -1,0 +1,6 @@
+node_modules/
+.env
+frontend/dist/
+backend/data/demo-loans.json
+.DS_Store
+*.log

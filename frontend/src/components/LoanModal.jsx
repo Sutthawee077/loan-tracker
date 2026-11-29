@@ -1,0 +1,302 @@
+import { useState, useEffect } from 'react';
+import { X, Calculator } from 'lucide-react';
+import { formatCurrency, getTodayBangkokClient, addDaysYmd } from '../utils/format';
+
+export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit }) {
+  const isEditing = Boolean(editingLoan);
+  const [form, setForm] = useState({
+    borrower_name: '',
+    phone: '',
+    guarantor_name: '',
+    principal: '',
+    interest: '',
+    loan_date: '',
+    due_date: '',
+    status: 'PENDING',
+  });
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    if (editingLoan) {
+      setForm({
+        borrower_name: editingLoan.borrower_name || '',
+        phone: editingLoan.phone || '',
+        guarantor_name: editingLoan.guarantor_name || '',
+        principal: String(editingLoan.principal ?? ''),
+        interest: String(editingLoan.interest ?? ''),
+        loan_date: editingLoan.loan_date || getTodayBangkokClient(),
+        due_date: editingLoan.due_date || getTodayBangkokClient(),
+        status: editingLoan.status === 'PAID' ? 'PAID' : 'PENDING',
+      });
+    } else {
+      const today = getTodayBangkokClient();
+      setForm({
+        borrower_name: '',
+        phone: '',
+        guarantor_name: '',
+        principal: '',
+        interest: '',
+        loan_date: today,
+        due_date: addDaysYmd(today, 30),
+        status: 'PENDING',
+      });
+    }
+  }, [open, editingLoan]);
+
+  if (!open) return null;
+
+  const principalNum = Number(form.principal);
+  const interestNum = Number(form.interest);
+  const safePrincipal = Number.isFinite(principalNum) && principalNum >= 0 ? principalNum : 0;
+  const safeInterest = Number.isFinite(interestNum) && interestNum >= 0 ? interestNum : 0;
+  const liveTotal = Number((safePrincipal + safeInterest).toFixed(2));
+
+  function updateField(key, value) {
+    setError('');
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+
+    if (!form.borrower_name.trim()) {
+      setError('กรุณาระบุชื่อคนกู้');
+      return;
+    }
+    if (!form.phone.trim()) {
+      setError('กรุณาระบุเบอร์โทร');
+      return;
+    }
+    if (!form.guarantor_name.trim()) {
+      setError('กรุณาระบุชื่อคนค้ำประกัน');
+      return;
+    }
+    if (form.principal === '' || !Number.isFinite(principalNum) || principalNum < 0) {
+      setError('เงินต้นต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป');
+      return;
+    }
+    if (form.interest === '' || !Number.isFinite(interestNum) || interestNum < 0) {
+      setError('ดอกเบี้ยต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป');
+      return;
+    }
+    if (!form.loan_date || !form.due_date) {
+      setError('กรุณาเลือกวันที่กู้และวันที่ต้องคืน');
+      return;
+    }
+    if (form.due_date < form.loan_date) {
+      setError('วันที่ต้องคืนต้องไม่น้อยกว่าวันที่กู้');
+      return;
+    }
+
+    try {
+      await onSubmit({
+        borrower_name: form.borrower_name.trim(),
+        phone: form.phone.trim(),
+        guarantor_name: form.guarantor_name.trim(),
+        principal: Number(principalNum.toFixed(2)),
+        interest: Number(interestNum.toFixed(2)),
+        loan_date: form.loan_date,
+        due_date: form.due_date,
+        status: form.status,
+      });
+    } catch (err) {
+      setError(err.message || 'ไม่สามารถบันทึกข้อมูลได้');
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="loan-modal-title"
+    >
+      <div className="w-full max-w-lg bg-white border border-[#E7E5E0] rounded-2xl shadow-lg overflow-hidden animate-enter my-auto">
+        <div className="px-6 py-4 border-b border-[#E7E5E0] flex items-center justify-between">
+          <div>
+            <h2 id="loan-modal-title" className="text-base font-semibold text-[#1C1917]">
+              {isEditing ? 'แก้ไขรายการเงินกู้' : 'เพิ่มรายการเงินกู้ใหม่'}
+            </h2>
+            <p className="text-xs text-[#78716C] mt-0.5">
+              {isEditing
+                ? 'ปรับปรุงข้อมูลและคำนวณยอดรวมใหม่อัตโนมัติ'
+                : 'เมื่อบันทึกแล้วระบบจะส่งแจ้งเตือนเข้า LINE OA ทันที'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="ปิดหน้าต่าง"
+            className="p-2 rounded-lg text-[#78716C] hover:text-[#1C1917] hover:bg-[#FAFAF9] cursor-pointer"
+          >
+            <X className="w-4 h-4" strokeWidth={1.5} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label htmlFor="borrower_name" className="block text-xs font-medium text-[#57534E] mb-1">
+                ชื่อคนกู้ <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="borrower_name"
+                type="text"
+                maxLength={150}
+                value={form.borrower_name}
+                onChange={(e) => updateField('borrower_name', e.target.value)}
+                placeholder="เช่น สมชาย ใจดี"
+                className="w-full h-10 px-3 text-sm bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="phone" className="block text-xs font-medium text-[#57534E] mb-1">
+                เบอร์โทร <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="phone"
+                type="tel"
+                maxLength={20}
+                value={form.phone}
+                onChange={(e) => updateField('phone', e.target.value)}
+                placeholder="0812345678"
+                className="w-full h-10 px-3 text-sm font-figure bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="guarantor_name" className="block text-xs font-medium text-[#57534E] mb-1">
+                ชื่อคนค้ำ <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="guarantor_name"
+                type="text"
+                maxLength={150}
+                value={form.guarantor_name}
+                onChange={(e) => updateField('guarantor_name', e.target.value)}
+                placeholder="เช่น สมหมาย ใจดี"
+                className="w-full h-10 px-3 text-sm bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="principal" className="block text-xs font-medium text-[#57534E] mb-1">
+                เงินต้น (บาท) <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="principal"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.principal}
+                onChange={(e) => updateField('principal', e.target.value)}
+                placeholder="10000"
+                className="w-full h-10 px-3 text-sm font-figure bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="interest" className="block text-xs font-medium text-[#57534E] mb-1">
+                ดอกเบี้ย (บาท) <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="interest"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.interest}
+                onChange={(e) => updateField('interest', e.target.value)}
+                placeholder="1500"
+                className="w-full h-10 px-3 text-sm font-figure bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div className="sm:col-span-2 bg-[#F7F6F3] border border-[#E7E5E0] rounded-xl px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#57534E]">
+                <Calculator className="w-4 h-4 text-[#0F766E]" strokeWidth={1.5} />
+                <span>ยอดรวมต้องคืน (คำนวณอัตโนมัติ)</span>
+              </div>
+              <span className="text-lg font-semibold font-figure text-[#0F766E]">
+                {formatCurrency(liveTotal)}
+              </span>
+            </div>
+
+            <div>
+              <label htmlFor="loan_date" className="block text-xs font-medium text-[#57534E] mb-1">
+                วันที่กู้ <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="loan_date"
+                type="date"
+                value={form.loan_date}
+                onChange={(e) => updateField('loan_date', e.target.value)}
+                className="w-full h-10 px-3 text-sm font-figure bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="due_date" className="block text-xs font-medium text-[#57534E] mb-1">
+                วันที่ต้องคืน <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="due_date"
+                type="date"
+                value={form.due_date}
+                onChange={(e) => updateField('due_date', e.target.value)}
+                className="w-full h-10 px-3 text-sm font-figure bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+              />
+            </div>
+
+            {isEditing && (
+              <div className="sm:col-span-2">
+                <label htmlFor="loan_status" className="block text-xs font-medium text-[#57534E] mb-1">
+                  สถานะการชำระในฐานข้อมูล
+                </label>
+                <select
+                  id="loan_status"
+                  value={form.status}
+                  onChange={(e) => updateField('status', e.target.value)}
+                  className="w-full h-10 px-3 text-sm bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg focus:outline-none focus:border-[#0F766E] focus:bg-white transition-colors"
+                >
+                  <option value="PENDING">ยังไม่ปิดยอด (คำนวณสถานะตามวันที่ต้องคืนอัตโนมัติ)</option>
+                  <option value="PAID">ปิดยอดแล้ว</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="text-xs text-[#B91C1C] bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#E7E5E0]">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="h-10 px-4 rounded-lg border border-[#E7E5E0] bg-white hover:bg-[#FAFAF9] text-sm font-medium text-[#57534E] transition-colors cursor-pointer"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="h-10 px-5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-sm font-medium transition-colors cursor-pointer"
+            >
+              {saving ? 'กำลังบันทึก...' : isEditing ? 'บันทึกการแก้ไข' : 'บันทึกเงินกู้'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
