@@ -67,7 +67,7 @@ export default function InstallmentModal({
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#57534E]">
               <a
                 href={formatTelHref(loan.phone)}
-                className="inline-flex items-center gap-1.5 font-figure text-[#0F766E] hover:underline"
+                className="inline-flex items-center gap-1 font-figure text-[#0F766E] hover:underline"
               >
                 <Phone className="w-4 h-4 text-[#78716C]" strokeWidth={1.5} />
                 <span>{loan.phone}</span>
@@ -94,10 +94,10 @@ export default function InstallmentModal({
             </span>
           </div>
 
-          <div className="h-1.5 w-full rounded-full bg-[#E7E5E0] overflow-hidden">
+          <div className="h-2 w-full rounded-full bg-[#E7E5E0] overflow-hidden">
             <div
-              className="h-full bg-[#0F766E] transition-[width] duration-200"
-              style={{ width: `${progressPct}%` }}
+              className="h-full w-full bg-[#0F766E] origin-left transition-transform duration-200"
+              style={{ transform: `scaleX(${progressPct / 100})` }}
             />
           </div>
 
@@ -157,7 +157,7 @@ export default function InstallmentModal({
                         : 'bg-white border-[#D6D3CD] hover:border-[#0F766E] text-transparent'
                     }`}
                   >
-                    <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                    <Check className="w-4 h-4" strokeWidth={1.5} />
                   </button>
 
                   <div className="min-w-0">
@@ -224,7 +224,7 @@ export default function InstallmentModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-4 rounded-lg border border-[#E7E5E0] bg-white hover:bg-[#F2F0EB] text-sm font-medium text-[#1C1917] transition-colors cursor-pointer"
+            className="h-9 px-4 rounded-lg border border-[#E7E5E0] bg-white hover:bg-[#F2F0EB] text-xs font-medium text-[#1C1917] transition-colors cursor-pointer"
           >
             ปิดหน้าต่าง
           </button>

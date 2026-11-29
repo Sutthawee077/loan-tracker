@@ -202,7 +202,7 @@ export default function LoanTable({
                       onClick={() => onOpenInstallments(loan)}
                       className="block mt-1 text-[11px] font-figure text-[#0F766E] hover:underline cursor-pointer"
                     >
-                      {count > 1 ? `งวด (${paidCount}/${count})` : `งวด ${paidCount}/1`}
+                      งวด {paidCount}/{count}
                     </button>
                   </td>
                   <td className="py-3 px-3 whitespace-nowrap text-right">
@@ -316,7 +316,7 @@ export default function LoanTable({
                   onClick={() => onOpenInstallments(loan)}
                   className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#0F766E] text-xs font-medium font-figure cursor-pointer"
                 >
-                  ตารางงวด ({paidCount}/{count})
+                  ตารางงวด {paidCount}/{count}
                 </button>
 
                 <div className="flex items-center gap-2">

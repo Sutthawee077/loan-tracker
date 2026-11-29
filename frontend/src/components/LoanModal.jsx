@@ -327,7 +327,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
                       {previewSchedule.map((item) => (
                         <div
                           key={item.installment_no}
-                          className="px-3 py-1.5 flex items-center justify-between text-xs"
+                          className="px-3 py-2 flex items-center justify-between text-xs"
                         >
                           <span className="text-[#57534E]">
                             งวดที่ {item.installment_no}/{safeCount} • {formatThaiDate(item.due_date)}
