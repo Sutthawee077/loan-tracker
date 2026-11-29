@@ -20,6 +20,7 @@ import SummaryCards from './components/SummaryCards';
 import SearchFilterBar from './components/SearchFilterBar';
 import LoanTable from './components/LoanTable';
 import LoanModal from './components/LoanModal';
+import InstallmentModal from './components/InstallmentModal';
 import ConfirmDialog from './components/ConfirmDialog';
 import LinePreviewDrawer from './components/LinePreviewDrawer';
 
@@ -35,6 +36,7 @@ export default function App() {
     total_active_principal: 0,
     total_pending_receivable: 0,
     total_pending_interest: 0,
+    total_collected_active: 0,
     active_count: 0,
     due_today_count: 0,
     due_today_amount: 0,
@@ -57,6 +59,9 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState(null);
   const [savingLoan, setSavingLoan] = useState(false);
+
+  const [installmentLoan, setInstallmentLoan] = useState(null);
+  const [togglingInstallmentNo, setTogglingInstallmentNo] = useState(null);
 
   const [confirmState, setConfirmState] = useState({
     open: false,
@@ -232,10 +237,16 @@ export default function App() {
     setConfirmState((prev) => ({ ...prev, loading: true }));
     try {
       if (type === 'pay') {
-        await api.markLoanPaid(loan.id);
+        const res = await api.markLoanPaid(loan.id);
+        if (installmentLoan && installmentLoan.id === loan.id) {
+          setInstallmentLoan(res.loan);
+        }
         showToast(`ปิดยอดรายการ ${loan.borrower_name} เรียบร้อยแล้ว`);
       } else if (type === 'delete') {
         await api.deleteLoan(loan.id);
+        if (installmentLoan && installmentLoan.id === loan.id) {
+          setInstallmentLoan(null);
+        }
         showToast(`ลบรายการ ${loan.borrower_name} เรียบร้อยแล้ว`);
       }
       setConfirmState({ open: false, type: null, loan: null, loading: false });
@@ -243,6 +254,32 @@ export default function App() {
     } catch (err) {
       showToast(err.message || 'ไม่สามารถดำเนินการได้', 'error');
       setConfirmState((prev) => ({ ...prev, loading: false }));
+    }
+  }
+
+  async function handleToggleInstallment(loanId, installmentNo) {
+    setTogglingInstallmentNo(installmentNo);
+    try {
+      const result = await api.toggleInstallment(loanId, installmentNo);
+      setInstallmentLoan(result.loan);
+      if (result.toggled?.status === 'PAID') {
+        if (result.loan.status === 'PAID') {
+          showToast(`ชำระครบทุกงวดของ ${result.loan.borrower_name} และปิดยอดแล้ว`);
+        } else {
+          showToast(
+            `รับชำระงวดที่ ${installmentNo}/${result.loan.installment_count} ของ ${result.loan.borrower_name} แล้ว`
+          );
+        }
+      } else {
+        showToast(
+          `ยกเลิกสถานะชำระงวดที่ ${installmentNo}/${result.loan.installment_count} แล้ว`
+        );
+      }
+      await fetchLoans(search, statusFilter);
+    } catch (err) {
+      showToast(err.message || 'ไม่สามารถอัปเดตสถานะงวดได้', 'error');
+    } finally {
+      setTogglingInstallmentNo(null);
     }
   }
 
@@ -385,6 +422,7 @@ export default function App() {
             onEdit={handleOpenEditModal}
             onDelete={handleAskDelete}
             onMarkPaid={handleAskMarkPaid}
+            onOpenInstallments={(loan) => setInstallmentLoan(loan)}
             hasActiveFilters={Boolean(search.trim() || statusFilter !== 'ALL')}
             onResetFilters={() => {
               setSearch('');
@@ -400,6 +438,15 @@ export default function App() {
         saving={savingLoan}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSaveLoan}
+      />
+
+      <InstallmentModal
+        open={Boolean(installmentLoan)}
+        loan={installmentLoan}
+        togglingNo={togglingInstallmentNo}
+        onClose={() => setInstallmentLoan(null)}
+        onToggleInstallment={handleToggleInstallment}
+        onCloseRemaining={(loan) => handleAskMarkPaid(loan)}
       />
 
       <ConfirmDialog

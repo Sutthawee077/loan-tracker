@@ -68,6 +68,45 @@ export function addDaysYmd(ymd, deltaDays) {
   return `${yy}-${mm}-${dd}`;
 }
 
+export function addMonthsYmd(ymd, monthsToAdd) {
+  if (typeof ymd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+    return ymd;
+  }
+  const [y, m, d] = ymd.split('-').map(Number);
+  const totalMonths = y * 12 + (m - 1) + monthsToAdd;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  const lastDayOfMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const targetDay = Math.min(d, lastDayOfMonth);
+
+  const yy = String(targetYear).padStart(4, '0');
+  const mm = String(targetMonth + 1).padStart(2, '0');
+  const dd = String(targetDay).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export function generateInstallmentSchedule({
+  totalAmount,
+  installmentCount = 1,
+  firstDueDate,
+}) {
+  const count = Math.max(1, Math.min(60, Math.floor(Number(installmentCount) || 1)));
+  const totalSatang = Math.round(Number(totalAmount || 0) * 100);
+  const baseSatang = Math.floor(totalSatang / count);
+
+  const items = [];
+  for (let i = 1; i <= count; i += 1) {
+    const amountSatang =
+      i === count ? totalSatang - baseSatang * (count - 1) : baseSatang;
+    items.push({
+      installment_no: i,
+      due_date: addMonthsYmd(firstDueDate, i - 1),
+      amount: Number((amountSatang / 100).toFixed(2)),
+    });
+  }
+  return items;
+}
+
 export function diffDaysYmd(fromYmd, toYmd) {
   const [fy, fm, fd] = fromYmd.split('-').map(Number);
   const [ty, tm, td] = toYmd.split('-').map(Number);

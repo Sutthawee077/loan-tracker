@@ -14,13 +14,58 @@ const STATUS_SORT_PRIORITY = {
   PAID: 3,
 };
 
+function enrichInstallment(inst, today = getTodayBangkok()) {
+  const displayStatus = computeLoanStatus(inst.status, inst.due_date, today);
+  const daysOverdue = displayStatus === 'OVERDUE' ? diffDaysYmd(inst.due_date, today) : 0;
+  const daysUntilDue = displayStatus === 'PENDING' ? diffDaysYmd(today, inst.due_date) : 0;
+
+  return {
+    ...inst,
+    display_status: displayStatus,
+    status_label: inst.status === 'PAID' ? 'ชำระแล้ว' : STATUS_LABELS[displayStatus],
+    days_overdue: daysOverdue,
+    days_until_due: daysUntilDue,
+  };
+}
+
 function enrichLoan(loan, today = getTodayBangkok()) {
-  const displayStatus = computeLoanStatus(loan.status, loan.due_date, today);
-  const daysOverdue = displayStatus === 'OVERDUE' ? diffDaysYmd(loan.due_date, today) : 0;
-  const daysUntilDue = displayStatus === 'PENDING' ? diffDaysYmd(today, loan.due_date) : 0;
+  const installments = (loan.installments || []).map((inst) => enrichInstallment(inst, today));
+  const installmentCount = Number(loan.installment_count || installments.length || 1);
+  const paidInstallmentsCount = installments.filter((inst) => inst.status === 'PAID').length;
+  const paidAmount = Number(
+    installments
+      .filter((inst) => inst.status === 'PAID')
+      .reduce((sum, inst) => sum + Number(inst.amount), 0)
+      .toFixed(2)
+  );
+  const remainingAmount = Number(
+    Math.max(0, Number(loan.total_amount) - paidAmount).toFixed(2)
+  );
+  const nextInstallment = installments.find((inst) => inst.status !== 'PAID') || null;
+  const lastInstallment = installments[installments.length - 1] || null;
+  const nextDueDate = nextInstallment
+    ? nextInstallment.due_date
+    : lastInstallment
+      ? lastInstallment.due_date
+      : loan.due_date;
+  const nextDueAmount = nextInstallment ? Number(nextInstallment.amount) : 0;
+
+  const displayStatus = computeLoanStatus(loan.status, nextDueDate, today);
+  const daysOverdue = displayStatus === 'OVERDUE' ? diffDaysYmd(nextDueDate, today) : 0;
+  const daysUntilDue = displayStatus === 'PENDING' ? diffDaysYmd(today, nextDueDate) : 0;
 
   return {
     ...loan,
+    due_date: nextDueDate,
+    installment_count: installmentCount,
+    installments,
+    paid_installments_count: paidInstallmentsCount,
+    paid_amount: paidAmount,
+    remaining_amount: remainingAmount,
+    next_installment: nextInstallment,
+    next_due_date: nextDueDate,
+    next_due_amount: nextDueAmount,
+    last_due_date: lastInstallment ? lastInstallment.due_date : nextDueDate,
     display_status: displayStatus,
     status_label: STATUS_LABELS[displayStatus],
     days_overdue: daysOverdue,
@@ -32,6 +77,7 @@ function computeSummary(enrichedLoans) {
   let totalActivePrincipal = 0;
   let totalPendingReceivable = 0;
   let totalPendingInterest = 0;
+  let totalCollectedActive = 0;
   let activeCount = 0;
   let dueTodayCount = 0;
   let dueTodayAmount = 0;
@@ -45,15 +91,23 @@ function computeSummary(enrichedLoans) {
       activeCount += 1;
       totalActivePrincipal += Number(loan.principal);
       totalPendingInterest += Number(loan.interest);
-      totalPendingReceivable += Number(loan.total_amount);
+      totalPendingReceivable += Number(loan.remaining_amount);
+      totalCollectedActive += Number(loan.paid_amount);
+
+      for (const inst of loan.installments || []) {
+        if (inst.status === 'PAID') continue;
+        if (inst.display_status === 'DUE_TODAY') {
+          dueTodayAmount += Number(inst.amount);
+        } else if (inst.display_status === 'OVERDUE') {
+          overdueAmount += Number(inst.amount);
+        }
+      }
     }
 
     if (loan.display_status === 'DUE_TODAY') {
       dueTodayCount += 1;
-      dueTodayAmount += Number(loan.total_amount);
     } else if (loan.display_status === 'OVERDUE') {
       overdueCount += 1;
-      overdueAmount += Number(loan.total_amount);
     } else if (loan.display_status === 'PENDING') {
       pendingCount += 1;
     } else if (loan.display_status === 'PAID') {
@@ -66,6 +120,7 @@ function computeSummary(enrichedLoans) {
       total_active_principal: Number(totalActivePrincipal.toFixed(2)),
       total_pending_receivable: Number(totalPendingReceivable.toFixed(2)),
       total_pending_interest: Number(totalPendingInterest.toFixed(2)),
+      total_collected_active: Number(totalCollectedActive.toFixed(2)),
       active_count: activeCount,
       due_today_count: dueTodayCount,
       due_today_amount: Number(dueTodayAmount.toFixed(2)),
@@ -107,6 +162,8 @@ function validateLoanInput(body = {}) {
   const interest = Number(body.interest);
   const loanDate = typeof body.loan_date === 'string' ? body.loan_date.trim() : '';
   const dueDate = typeof body.due_date === 'string' ? body.due_date.trim() : '';
+  const installmentCount =
+    body.installment_count === undefined ? 1 : Number(body.installment_count);
   const status = body.status === undefined ? 'PENDING' : String(body.status).trim().toUpperCase();
 
   if (!borrowerName || borrowerName.length > 150) {
@@ -124,6 +181,9 @@ function validateLoanInput(body = {}) {
   if (!Number.isFinite(interest) || interest < 0 || interest > 9999999999.99) {
     return { valid: false, error: 'ดอกเบี้ยต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป' };
   }
+  if (!Number.isInteger(installmentCount) || installmentCount < 1 || installmentCount > 60) {
+    return { valid: false, error: 'จำนวนงวดต้องเป็นเลขจำนวนเต็มระหว่าง 1 ถึง 60 งวด' };
+  }
   if (!isValidYmd(loanDate)) {
     return { valid: false, error: 'รูปแบบวันที่กู้ไม่ถูกต้อง (YYYY-MM-DD)' };
   }
@@ -131,7 +191,7 @@ function validateLoanInput(body = {}) {
     return { valid: false, error: 'รูปแบบวันที่ต้องคืนไม่ถูกต้อง (YYYY-MM-DD)' };
   }
   if (dueDate < loanDate) {
-    return { valid: false, error: 'วันที่ต้องคืนต้องไม่น้อยกว่าวันที่กู้' };
+    return { valid: false, error: 'วันที่ครบกำหนดต้องไม่น้อยกว่าวันที่กู้' };
   }
   if (status !== 'PENDING' && status !== 'PAID') {
     return { valid: false, error: 'สถานะต้องเป็น PENDING หรือ PAID เท่านั้น' };
@@ -145,6 +205,7 @@ function validateLoanInput(body = {}) {
       guarantor_name: guarantorName,
       principal: Number(principal.toFixed(2)),
       interest: Number(interest.toFixed(2)),
+      installment_count: installmentCount,
       loan_date: loanDate,
       due_date: dueDate,
       status,
@@ -246,6 +307,24 @@ async function closeLoan(id) {
   };
 }
 
+async function toggleInstallment(loanId, installmentNo) {
+  const result = await db.toggleInstallmentStatus(loanId, installmentNo);
+  if (!result.loan || !result.toggled) {
+    const err = new Error('ไม่พบงวดชำระที่ต้องการอัปเดต');
+    err.status = 404;
+    throw err;
+  }
+
+  const portfolio = await getPortfolio();
+  return {
+    loan: enrichLoan(result.loan, portfolio.today),
+    toggled: enrichInstallment(result.toggled, portfolio.today),
+    summary: portfolio.summary,
+    counts: portfolio.counts,
+    today: portfolio.today,
+  };
+}
+
 async function removeLoan(id) {
   const deleted = await db.deleteLoan(id);
   if (!deleted) {
@@ -265,16 +344,29 @@ async function removeLoan(id) {
 
 async function getDailyReminderCandidates() {
   const today = getTodayBangkok();
-  const rows = await db.findLoansForDailyReminder(today);
-  const enriched = rows.map((row) => enrichLoan(row, today));
+  const rows = await db.findInstallmentsForDailyReminder(today);
 
-  const overdue = enriched.filter((loan) => loan.display_status === 'OVERDUE');
-  const dueToday = enriched.filter((loan) => loan.display_status === 'DUE_TODAY');
+  const overdueItems = [];
+  const dueTodayItems = [];
+
+  for (const item of rows) {
+    if (item.due_date < today) {
+      overdueItems.push({
+        ...item,
+        days_overdue: Math.max(1, diffDaysYmd(item.due_date, today)),
+      });
+    } else if (item.due_date === today) {
+      dueTodayItems.push({
+        ...item,
+        days_overdue: 0,
+      });
+    }
+  }
 
   return {
     date: today,
-    overdue,
-    dueToday,
+    overdueItems,
+    dueTodayItems,
   };
 }
 
@@ -286,6 +378,7 @@ module.exports = {
   createLoan,
   editLoan,
   closeLoan,
+  toggleInstallment,
   removeLoan,
   getDailyReminderCandidates,
 };

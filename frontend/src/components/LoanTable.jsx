@@ -23,24 +23,35 @@ const ROW_RAIL_STYLES = {
 };
 
 function DueSubtext({ loan }) {
+  const count = Number(loan.installment_count || 1);
+  const nextInst = loan.next_installment;
+  const roundPrefix = count > 1 && nextInst ? `งวด ${nextInst.installment_no}/${count} • ` : '';
+
+  if (loan.status === 'PAID' && count > 1) {
+    return (
+      <span className="block text-[11px] text-[#78716C]">
+        ครบ {count}/{count} งวด
+      </span>
+    );
+  }
   if (loan.display_status === 'OVERDUE' && loan.days_overdue > 0) {
     return (
       <span className="block text-[11px] text-[#B91C1C] font-medium">
-        เกิน {loan.days_overdue} วัน
+        {roundPrefix}เกิน {loan.days_overdue} วัน
       </span>
     );
   }
   if (loan.display_status === 'DUE_TODAY') {
     return (
       <span className="block text-[11px] text-[#B45309] font-medium">
-        ครบกำหนดวันนี้
+        {count > 1 && nextInst ? `${roundPrefix}วันนี้` : 'ครบกำหนดวันนี้'}
       </span>
     );
   }
   if (loan.display_status === 'PENDING' && loan.days_until_due > 0) {
     return (
       <span className="block text-[11px] text-[#78716C]">
-        อีก {loan.days_until_due} วัน
+        {roundPrefix}อีก {loan.days_until_due} วัน
       </span>
     );
   }
@@ -53,6 +64,7 @@ export default function LoanTable({
   onEdit,
   onDelete,
   onMarkPaid,
+  onOpenInstallments,
   onResetFilters,
   hasActiveFilters,
 }) {
@@ -98,21 +110,23 @@ export default function LoanTable({
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="bg-[#FAFAF9] border-b border-[#E7E5E0] text-xs font-medium text-[#57534E]">
-              <th className="py-3 px-4 whitespace-nowrap">ชื่อคนกู้</th>
-              <th className="py-3 px-3 whitespace-nowrap">เบอร์โทร</th>
-              <th className="py-3 px-3 whitespace-nowrap">คนค้ำ</th>
-              <th className="py-3 px-3 whitespace-nowrap text-right">เงินต้น</th>
-              <th className="py-3 px-3 whitespace-nowrap text-right">ดอกเบี้ย</th>
-              <th className="py-3 px-3 whitespace-nowrap text-right">ยอดรวมต้องคืน</th>
-              <th className="py-3 px-3 whitespace-nowrap">วันที่กู้</th>
-              <th className="py-3 px-3 whitespace-nowrap">วันที่ต้องคืน</th>
-              <th className="py-3 px-3 whitespace-nowrap">สถานะ</th>
-              <th className="py-3 px-4 whitespace-nowrap text-right">จัดการ</th>
+              <th className="py-3 px-3 whitespace-nowrap">ชื่อคนกู้</th>
+              <th className="py-3 px-2 whitespace-nowrap">เบอร์โทร</th>
+              <th className="py-3 px-2 whitespace-nowrap">คนค้ำ</th>
+              <th className="py-3 px-2 whitespace-nowrap text-right">เงินต้น</th>
+              <th className="py-3 px-2 whitespace-nowrap text-right">ดอกเบี้ย</th>
+              <th className="py-3 px-2 whitespace-nowrap text-right">ยอดรวมต้องคืน</th>
+              <th className="py-3 px-2 whitespace-nowrap">วันที่กู้</th>
+              <th className="py-3 px-2 whitespace-nowrap">วันที่ต้องคืน</th>
+              <th className="py-3 px-2 whitespace-nowrap">สถานะ</th>
+              <th className="py-3 px-3 whitespace-nowrap text-right">จัดการ</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E7E5E0] text-sm">
             {loans.map((loan) => {
               const isPaid = loan.status === 'PAID';
+              const count = Number(loan.installment_count || 1);
+              const paidCount = Number(loan.paid_installments_count || 0);
               const rowBg = ROW_BG_STYLES[loan.display_status] || ROW_BG_STYLES.PENDING;
               const rail = ROW_RAIL_STYLES[loan.display_status] || ROW_RAIL_STYLES.PENDING;
               const badge = STATUS_BADGE_STYLES[loan.display_status] || STATUS_BADGE_STYLES.PENDING;
@@ -120,70 +134,84 @@ export default function LoanTable({
               return (
                 <tr key={loan.id} className={`${rowBg} transition-colors`}>
                   <td
-                    className={`py-3 px-4 whitespace-nowrap font-medium ${rail} ${
+                    className={`py-3 px-3 whitespace-nowrap font-medium ${rail} ${
                       isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'
                     }`}
                   >
                     {loan.borrower_name}
                   </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
+                  <td className="py-3 px-2 whitespace-nowrap">
                     <a
                       href={formatTelHref(loan.phone)}
-                      className="inline-flex items-center gap-2 font-figure text-xs text-[#0F766E] hover:underline"
+                      className="inline-flex items-center gap-1 font-figure text-xs text-[#0F766E] hover:underline"
                     >
                       <Phone className="w-4 h-4 text-[#78716C]" strokeWidth={1.5} />
                       <span>{loan.phone}</span>
                     </a>
                   </td>
                   <td
-                    className={`py-3 px-3 whitespace-nowrap ${
+                    className={`py-3 px-2 whitespace-nowrap ${
                       isPaid ? 'text-[#78716C]' : 'text-[#57534E]'
                     }`}
                   >
                     {loan.guarantor_name}
                   </td>
                   <td
-                    className={`py-3 px-3 text-right font-figure whitespace-nowrap ${
+                    className={`py-3 px-2 text-right font-figure whitespace-nowrap ${
                       isPaid ? 'text-[#78716C]' : 'text-[#57534E]'
                     }`}
                   >
                     {formatCurrency(loan.principal)}
                   </td>
                   <td
-                    className={`py-3 px-3 text-right font-figure whitespace-nowrap ${
+                    className={`py-3 px-2 text-right font-figure whitespace-nowrap ${
                       isPaid ? 'text-[#78716C]' : 'text-[#57534E]'
                     }`}
                   >
                     {formatCurrency(loan.interest)}
                   </td>
-                  <td
-                    className={`py-3 px-3 text-right font-figure font-medium whitespace-nowrap ${
-                      isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'
-                    }`}
-                  >
-                    {formatCurrency(loan.total_amount)}
+                  <td className="py-3 px-2 text-right whitespace-nowrap">
+                    <span
+                      className={`font-figure font-medium block ${
+                        isPaid ? 'text-[#78716C]' : 'text-[#1C1917]'
+                      }`}
+                    >
+                      {formatCurrency(loan.total_amount)}
+                    </span>
+                    {count > 1 && !isPaid && loan.next_installment && (
+                      <span className="block text-[11px] font-figure text-[#0F766E]">
+                        รอบนี้ {formatCurrency(loan.next_installment.amount)}
+                      </span>
+                    )}
                   </td>
-                  <td className="py-3 px-3 whitespace-nowrap text-xs text-[#57534E]">
+                  <td className="py-3 px-2 whitespace-nowrap text-xs text-[#57534E]">
                     {formatThaiDate(loan.loan_date)}
                   </td>
-                  <td className="py-3 px-3 whitespace-nowrap text-xs text-[#1C1917]">
-                    <span>{formatThaiDate(loan.due_date)}</span>
+                  <td className="py-3 px-2 whitespace-nowrap text-xs text-[#1C1917]">
+                    <span>{formatThaiDate(loan.next_due_date || loan.due_date)}</span>
                     <DueSubtext loan={loan} />
                   </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
+                  <td className="py-3 px-2 whitespace-nowrap">
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${badge}`}
                     >
                       {loan.status_label}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenInstallments(loan)}
+                      className="block mt-1 text-[11px] font-figure text-[#0F766E] hover:underline cursor-pointer"
+                    >
+                      {count > 1 ? `งวด (${paidCount}/${count})` : `งวด ${paidCount}/1`}
+                    </button>
                   </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-right">
-                    <div className="inline-flex items-center justify-end gap-2">
+                  <td className="py-3 px-3 whitespace-nowrap text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
                       {!isPaid && (
                         <button
                           type="button"
                           onClick={() => onMarkPaid(loan)}
-                          className="h-8 px-3 rounded-lg border border-[#0F766E]/35 bg-white text-[#0F766E] hover:bg-[#0F766E] hover:text-white hover:border-[#0F766E] text-xs font-medium transition-colors cursor-pointer"
+                          className="h-8 px-2 rounded-lg border border-[#0F766E]/35 bg-white text-[#0F766E] hover:bg-[#0F766E] hover:text-white hover:border-[#0F766E] text-xs font-medium transition-colors cursor-pointer"
                           title="ปิดยอดรายการนี้"
                         >
                           ปิดยอด
@@ -192,7 +220,7 @@ export default function LoanTable({
                       <button
                         type="button"
                         onClick={() => onEdit(loan)}
-                        className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white hover:bg-[#FAFAF9] text-[#57534E] hover:text-[#1C1917] text-xs font-medium transition-colors cursor-pointer"
+                        className="h-8 px-2 rounded-lg border border-[#E7E5E0] bg-white hover:bg-[#FAFAF9] text-[#57534E] hover:text-[#1C1917] text-xs font-medium transition-colors cursor-pointer"
                         title="แก้ไขรายการ"
                       >
                         แก้ไข
@@ -218,6 +246,8 @@ export default function LoanTable({
       <div className="md:hidden divide-y divide-[#E7E5E0]">
         {loans.map((loan) => {
           const isPaid = loan.status === 'PAID';
+          const count = Number(loan.installment_count || 1);
+          const paidCount = Number(loan.paid_installments_count || 0);
           const rowBg = ROW_BG_STYLES[loan.display_status] || ROW_BG_STYLES.PENDING;
           const rail = ROW_RAIL_STYLES[loan.display_status] || ROW_RAIL_STYLES.PENDING;
           const badge = STATUS_BADGE_STYLES[loan.display_status] || STATUS_BADGE_STYLES.PENDING;
@@ -261,9 +291,13 @@ export default function LoanTable({
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="block text-[#78716C]">ยอดรวม</span>
+                  <span className="block text-[#78716C]">
+                    {count > 1 && !isPaid && loan.next_installment ? 'รอบนี้เก็บ' : 'ยอดรวม'}
+                  </span>
                   <span className="font-figure font-medium text-[#1C1917]">
-                    {formatCurrency(loan.total_amount)}
+                    {count > 1 && !isPaid && loan.next_installment
+                      ? formatCurrency(loan.next_installment.amount)
+                      : formatCurrency(loan.total_amount)}
                   </span>
                 </div>
               </div>
@@ -271,35 +305,45 @@ export default function LoanTable({
               <div className="flex items-center justify-between text-xs text-[#57534E]">
                 <span>กู้: {formatThaiDate(loan.loan_date)}</span>
                 <div className="text-right">
-                  <span>คืน: {formatThaiDate(loan.due_date)}</span>
+                  <span>คืน: {formatThaiDate(loan.next_due_date || loan.due_date)}</span>
                   <DueSubtext loan={loan} />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
-                {!isPaid && (
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onOpenInstallments(loan)}
+                  className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#0F766E] text-xs font-medium font-figure cursor-pointer"
+                >
+                  ตารางงวด ({paidCount}/{count})
+                </button>
+
+                <div className="flex items-center gap-2">
+                  {!isPaid && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkPaid(loan)}
+                      className="h-8 px-3 rounded-lg border border-[#0F766E]/35 bg-white text-[#0F766E] hover:bg-[#0F766E] hover:text-white hover:border-[#0F766E] text-xs font-medium transition-colors cursor-pointer"
+                    >
+                      ปิดยอด
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => onMarkPaid(loan)}
-                    className="h-8 px-3 rounded-lg border border-[#0F766E]/35 bg-white text-[#0F766E] hover:bg-[#0F766E] hover:text-white hover:border-[#0F766E] text-xs font-medium transition-colors cursor-pointer"
+                    onClick={() => onEdit(loan)}
+                    className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#57534E] text-xs font-medium cursor-pointer"
                   >
-                    ปิดยอด
+                    แก้ไข
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onEdit(loan)}
-                  className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#57534E] text-xs font-medium cursor-pointer"
-                >
-                  แก้ไข
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDelete(loan)}
-                  className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#B91C1C] text-xs font-medium cursor-pointer"
-                >
-                  ลบ
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(loan)}
+                    className="h-8 px-3 rounded-lg border border-[#E7E5E0] bg-white text-[#B91C1C] text-xs font-medium cursor-pointer"
+                  >
+                    ลบ
+                  </button>
+                </div>
               </div>
             </div>
           );

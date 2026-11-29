@@ -8,9 +8,28 @@ CREATE TABLE IF NOT EXISTS loans (
   total_amount DECIMAL(12, 2) NOT NULL CHECK (total_amount >= 0),
   loan_date DATE NOT NULL,
   due_date DATE NOT NULL,
+  installment_count INTEGER NOT NULL DEFAULT 1 CHECK (installment_count >= 1 AND installment_count <= 60),
   status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PAID')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE loans
+  ADD COLUMN IF NOT EXISTS installment_count INTEGER NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS loan_installments (
+  id UUID PRIMARY KEY,
+  loan_id UUID NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+  installment_no INTEGER NOT NULL CHECK (installment_no >= 1),
+  due_date DATE NOT NULL,
+  amount DECIMAL(12, 2) NOT NULL CHECK (amount >= 0),
+  status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PAID')),
+  paid_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (loan_id, installment_no)
+);
+
 CREATE INDEX IF NOT EXISTS idx_loans_status_due_date ON loans (status, due_date);
+CREATE INDEX IF NOT EXISTS idx_loan_installments_loan_id ON loan_installments (loan_id, installment_no);
+CREATE INDEX IF NOT EXISTS idx_loan_installments_status_due_date ON loan_installments (status, due_date);

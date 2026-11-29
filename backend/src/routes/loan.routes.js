@@ -11,6 +11,7 @@ router.post('/', loanController.createLoan);
 router.post('/demo-reset', loanController.resetDemoData);
 router.put('/:id', loanController.updateLoan);
 router.patch('/:id/pay', loanController.payLoan);
+router.patch('/:id/installments/:installmentNo/toggle', loanController.toggleInstallment);
 router.delete('/:id', loanController.deleteLoan);
 
 module.exports = router;

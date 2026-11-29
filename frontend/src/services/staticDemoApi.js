@@ -4,11 +4,13 @@ import {
   getTodayBangkokClient,
   getNowBangkokFormatted,
   addDaysYmd,
+  addMonthsYmd,
+  generateInstallmentSchedule,
   diffDaysYmd,
 } from '../utils/format';
 
-const LOANS_STORAGE_KEY = 'loan_tracker_static_loans_v1';
-const LINE_LOGS_STORAGE_KEY = 'loan_tracker_static_line_logs_v1';
+const LOANS_STORAGE_KEY = 'loan_tracker_static_loans_v2';
+const LINE_LOGS_STORAGE_KEY = 'loan_tracker_static_line_logs_v2';
 const MAX_LOGS = 25;
 
 const STATUS_LABELS = {
@@ -45,20 +47,71 @@ function isValidYmd(value) {
   );
 }
 
+function createHttpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function makeFixedSchedule({ totalAmount, installmentCount, dueDates, paidThrough = 0, nowIso }) {
+  const totalSatang = Math.round(totalAmount * 100);
+  const baseSatang = Math.floor(totalSatang / installmentCount);
+
+  return dueDates.map((dueDate, idx) => {
+    const installmentNo = idx + 1;
+    const satang =
+      installmentNo === installmentCount
+        ? totalSatang - baseSatang * (installmentCount - 1)
+        : baseSatang;
+    const isPaid = installmentNo <= paidThrough;
+    return {
+      id: createId(),
+      installment_no: installmentNo,
+      due_date: dueDate,
+      amount: Number((satang / 100).toFixed(2)),
+      status: isPaid ? 'PAID' : 'PENDING',
+      paid_at: isPaid ? nowIso : null,
+    };
+  });
+}
+
 function buildSeedLoans() {
   const today = getTodayBangkokClient();
   const nowIso = new Date().toISOString();
+
+  const somchaiDue2 = addDaysYmd(today, -5);
+  const somchaiDates = [
+    addDaysYmd(today, -35),
+    somchaiDue2,
+    addMonthsYmd(somchaiDue2, 1),
+    addMonthsYmd(somchaiDue2, 2),
+    addMonthsYmd(somchaiDue2, 3),
+    addMonthsYmd(somchaiDue2, 4),
+  ];
+  const wipaweeDates = [addDaysYmd(today, -2)];
+  const kittipongDates = [0, 1, 2, 3, 4, 5].map((m) => addMonthsYmd(today, m));
+  const sunisaDates = [addDaysYmd(today, -30), today, addMonthsYmd(today, 1)];
+  const thanawatDue3 = addDaysYmd(today, 20);
+  const thanawatDates = [
+    addDaysYmd(today, -40),
+    addDaysYmd(today, -10),
+    thanawatDue3,
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((m) => addMonthsYmd(thanawatDue3, m)),
+  ];
+  const natchaDates = [addDaysYmd(today, 25)];
+  const prayutDates = [addDaysYmd(today, -70), addDaysYmd(today, -40), addDaysYmd(today, -10)];
 
   const records = [
     {
       borrower_name: 'สมชาย ใจดี',
       phone: '0812345678',
       guarantor_name: 'สมหมาย ใจดี',
-      principal: 20000,
-      interest: 3000,
-      loan_date: addDaysYmd(today, -35),
-      due_date: addDaysYmd(today, -5),
-      status: 'PENDING',
+      principal: 24000,
+      interest: 3600,
+      loan_date: addDaysYmd(today, -65),
+      installment_count: 6,
+      dueDates: somchaiDates,
+      paidThrough: 1,
     },
     {
       borrower_name: 'วิภาวี ศรีสุข',
@@ -67,38 +120,42 @@ function buildSeedLoans() {
       principal: 15000,
       interest: 2250,
       loan_date: addDaysYmd(today, -32),
-      due_date: addDaysYmd(today, -2),
-      status: 'PENDING',
+      installment_count: 1,
+      dueDates: wipaweeDates,
+      paidThrough: 0,
     },
     {
       borrower_name: 'กิตติพงษ์ แสงทอง',
       phone: '0623456789',
       guarantor_name: 'นฤมล แสงทอง',
-      principal: 10000,
-      interest: 1500,
+      principal: 18000,
+      interest: 2700,
       loan_date: addDaysYmd(today, -30),
-      due_date: today,
-      status: 'PENDING',
+      installment_count: 6,
+      dueDates: kittipongDates,
+      paidThrough: 0,
     },
     {
       borrower_name: 'สุนิสา พรมมา',
       phone: '0945678901',
       guarantor_name: 'อภิชาติ พรมมา',
-      principal: 8000,
-      interest: 1200,
-      loan_date: addDaysYmd(today, -15),
-      due_date: today,
-      status: 'PENDING',
+      principal: 9000,
+      interest: 1350,
+      loan_date: addDaysYmd(today, -60),
+      installment_count: 3,
+      dueDates: sunisaDates,
+      paidThrough: 1,
     },
     {
       borrower_name: 'ธนวัฒน์ มั่นคง',
       phone: '0861112233',
       guarantor_name: 'สมศักดิ์ มั่นคง',
-      principal: 30000,
-      interest: 4500,
-      loan_date: addDaysYmd(today, -10),
-      due_date: addDaysYmd(today, 20),
-      status: 'PENDING',
+      principal: 36000,
+      interest: 7200,
+      loan_date: addDaysYmd(today, -70),
+      installment_count: 12,
+      dueDates: thanawatDates,
+      paidThrough: 2,
     },
     {
       borrower_name: 'ณัฐชา บุญมี',
@@ -107,28 +164,50 @@ function buildSeedLoans() {
       principal: 12000,
       interest: 1800,
       loan_date: addDaysYmd(today, -5),
-      due_date: addDaysYmd(today, 25),
-      status: 'PENDING',
+      installment_count: 1,
+      dueDates: natchaDates,
+      paidThrough: 0,
     },
     {
       borrower_name: 'ประยุทธ ชัยชนะ',
       phone: '0859998877',
       guarantor_name: 'สุดา ชัยชนะ',
-      principal: 25000,
-      interest: 3750,
-      loan_date: addDaysYmd(today, -40),
-      due_date: addDaysYmd(today, -10),
-      status: 'PAID',
+      principal: 15000,
+      interest: 2250,
+      loan_date: addDaysYmd(today, -100),
+      installment_count: 3,
+      dueDates: prayutDates,
+      paidThrough: 3,
     },
   ];
 
-  return records.map((item) => ({
-    id: createId(),
-    ...item,
-    total_amount: Number((item.principal + item.interest).toFixed(2)),
-    created_at: nowIso,
-    updated_at: nowIso,
-  }));
+  return records.map((item) => {
+    const totalAmount = Number((item.principal + item.interest).toFixed(2));
+    const installments = makeFixedSchedule({
+      totalAmount,
+      installmentCount: item.installment_count,
+      dueDates: item.dueDates,
+      paidThrough: item.paidThrough,
+      nowIso,
+    });
+    const nextUnpaid = installments.find((inst) => inst.status !== 'PAID');
+    return {
+      id: createId(),
+      borrower_name: item.borrower_name,
+      phone: item.phone,
+      guarantor_name: item.guarantor_name,
+      principal: item.principal,
+      interest: item.interest,
+      total_amount: totalAmount,
+      loan_date: item.loan_date,
+      due_date: nextUnpaid ? nextUnpaid.due_date : installments[installments.length - 1].due_date,
+      installment_count: item.installment_count,
+      status: nextUnpaid ? 'PENDING' : 'PAID',
+      installments,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+  });
 }
 
 function readLoansStore() {
@@ -178,14 +257,57 @@ function computeDisplayStatus(storedStatus, dueDate, today) {
   return 'PENDING';
 }
 
+function enrichInstallment(inst, today = getTodayBangkokClient()) {
+  const displayStatus = computeDisplayStatus(inst.status, inst.due_date, today);
+  return {
+    ...inst,
+    display_status: displayStatus,
+    status_label: inst.status === 'PAID' ? 'ชำระแล้ว' : STATUS_LABELS[displayStatus],
+    days_overdue: displayStatus === 'OVERDUE' ? diffDaysYmd(inst.due_date, today) : 0,
+    days_until_due: displayStatus === 'PENDING' ? diffDaysYmd(today, inst.due_date) : 0,
+  };
+}
+
 function enrichLoan(loan, today = getTodayBangkokClient()) {
-  const displayStatus = computeDisplayStatus(loan.status, loan.due_date, today);
+  const installments = (loan.installments || []).map((inst) => enrichInstallment(inst, today));
+  const installmentCount = Number(loan.installment_count || installments.length || 1);
+  const paidInstallmentsCount = installments.filter((inst) => inst.status === 'PAID').length;
+  const paidAmount = Number(
+    installments
+      .filter((inst) => inst.status === 'PAID')
+      .reduce((sum, inst) => sum + Number(inst.amount), 0)
+      .toFixed(2)
+  );
+  const remainingAmount = Number(
+    Math.max(0, Number(loan.total_amount) - paidAmount).toFixed(2)
+  );
+  const nextInstallment = installments.find((inst) => inst.status !== 'PAID') || null;
+  const lastInstallment = installments[installments.length - 1] || null;
+  const nextDueDate = nextInstallment
+    ? nextInstallment.due_date
+    : lastInstallment
+      ? lastInstallment.due_date
+      : loan.due_date;
+  const nextDueAmount = nextInstallment ? Number(nextInstallment.amount) : 0;
+
+  const displayStatus = computeDisplayStatus(loan.status, nextDueDate, today);
+
   return {
     ...loan,
+    due_date: nextDueDate,
+    installment_count: installmentCount,
+    installments,
+    paid_installments_count: paidInstallmentsCount,
+    paid_amount: paidAmount,
+    remaining_amount: remainingAmount,
+    next_installment: nextInstallment,
+    next_due_date: nextDueDate,
+    next_due_amount: nextDueAmount,
+    last_due_date: lastInstallment ? lastInstallment.due_date : nextDueDate,
     display_status: displayStatus,
     status_label: STATUS_LABELS[displayStatus],
-    days_overdue: displayStatus === 'OVERDUE' ? diffDaysYmd(loan.due_date, today) : 0,
-    days_until_due: displayStatus === 'PENDING' ? diffDaysYmd(today, loan.due_date) : 0,
+    days_overdue: displayStatus === 'OVERDUE' ? diffDaysYmd(nextDueDate, today) : 0,
+    days_until_due: displayStatus === 'PENDING' ? diffDaysYmd(today, nextDueDate) : 0,
   };
 }
 
@@ -193,6 +315,7 @@ function computeSummary(enrichedLoans) {
   let totalActivePrincipal = 0;
   let totalPendingReceivable = 0;
   let totalPendingInterest = 0;
+  let totalCollectedActive = 0;
   let activeCount = 0;
   let dueTodayCount = 0;
   let dueTodayAmount = 0;
@@ -206,15 +329,23 @@ function computeSummary(enrichedLoans) {
       activeCount += 1;
       totalActivePrincipal += Number(loan.principal);
       totalPendingInterest += Number(loan.interest);
-      totalPendingReceivable += Number(loan.total_amount);
+      totalPendingReceivable += Number(loan.remaining_amount);
+      totalCollectedActive += Number(loan.paid_amount);
+
+      for (const inst of loan.installments || []) {
+        if (inst.status === 'PAID') continue;
+        if (inst.display_status === 'DUE_TODAY') {
+          dueTodayAmount += Number(inst.amount);
+        } else if (inst.display_status === 'OVERDUE') {
+          overdueAmount += Number(inst.amount);
+        }
+      }
     }
 
     if (loan.display_status === 'DUE_TODAY') {
       dueTodayCount += 1;
-      dueTodayAmount += Number(loan.total_amount);
     } else if (loan.display_status === 'OVERDUE') {
       overdueCount += 1;
-      overdueAmount += Number(loan.total_amount);
     } else if (loan.display_status === 'PENDING') {
       pendingCount += 1;
     } else if (loan.display_status === 'PAID') {
@@ -227,6 +358,7 @@ function computeSummary(enrichedLoans) {
       total_active_principal: Number(totalActivePrincipal.toFixed(2)),
       total_pending_receivable: Number(totalPendingReceivable.toFixed(2)),
       total_pending_interest: Number(totalPendingInterest.toFixed(2)),
+      total_collected_active: Number(totalCollectedActive.toFixed(2)),
       active_count: activeCount,
       due_today_count: dueTodayCount,
       due_today_amount: Number(dueTodayAmount.toFixed(2)),
@@ -296,6 +428,8 @@ function validatePayload(body = {}) {
   const guarantorName = typeof body.guarantor_name === 'string' ? body.guarantor_name.trim() : '';
   const principal = Number(body.principal);
   const interest = Number(body.interest);
+  const installmentCount =
+    body.installment_count === undefined ? 1 : Number(body.installment_count);
   const loanDate = typeof body.loan_date === 'string' ? body.loan_date.trim() : '';
   const dueDate = typeof body.due_date === 'string' ? body.due_date.trim() : '';
   const status = body.status === undefined ? 'PENDING' : String(body.status).trim().toUpperCase();
@@ -315,11 +449,14 @@ function validatePayload(body = {}) {
   if (!Number.isFinite(interest) || interest < 0) {
     throw createHttpError(400, 'ดอกเบี้ยต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป');
   }
+  if (!Number.isInteger(installmentCount) || installmentCount < 1 || installmentCount > 60) {
+    throw createHttpError(400, 'จำนวนงวดต้องเป็นเลขจำนวนเต็มระหว่าง 1 ถึง 60 งวด');
+  }
   if (!isValidYmd(loanDate) || !isValidYmd(dueDate)) {
     throw createHttpError(400, 'รูปแบบวันที่ไม่ถูกต้อง (YYYY-MM-DD)');
   }
   if (dueDate < loanDate) {
-    throw createHttpError(400, 'วันที่ต้องคืนต้องไม่น้อยกว่าวันที่กู้');
+    throw createHttpError(400, 'วันที่ครบกำหนดต้องไม่น้อยกว่าวันที่กู้');
   }
   if (status !== 'PENDING' && status !== 'PAID') {
     throw createHttpError(400, 'สถานะต้องเป็น PENDING หรือ PAID เท่านั้น');
@@ -331,16 +468,11 @@ function validatePayload(body = {}) {
     guarantor_name: guarantorName,
     principal: Number(principal.toFixed(2)),
     interest: Number(interest.toFixed(2)),
+    installment_count: installmentCount,
     loan_date: loanDate,
     due_date: dueDate,
     status,
   };
-}
-
-function createHttpError(status, message) {
-  const err = new Error(message);
-  err.status = status;
-  return err;
 }
 
 function buildKeyValueRow(label, value, valueColor = '#1C1917', bold = false) {
@@ -365,9 +497,32 @@ function buildKeyValueRow(label, value, valueColor = '#1C1917', bold = false) {
 }
 
 function buildLoanCreatedFlex(loan) {
+  const count = Number(loan.installment_count || 1);
+  const firstInst = loan.installments && loan.installments[0];
+  const lastInst = loan.installments && loan.installments[loan.installments.length - 1];
+  const firstDue = firstInst ? firstInst.due_date : loan.due_date;
+  const firstAmount = firstInst ? firstInst.amount : loan.total_amount;
+  const lastDue = lastInst ? lastInst.due_date : loan.due_date;
+
+  const scheduleRows =
+    count > 1
+      ? [
+          buildKeyValueRow('วันที่กู้', formatThaiDate(loan.loan_date)),
+          buildKeyValueRow('แผนการผ่อน', `${count} งวด • งวดละ ${formatCurrency(firstAmount)}`, '#1C1917', true),
+          buildKeyValueRow(`งวดที่ 1/${count}`, `${formatThaiDate(firstDue)} (${formatCurrency(firstAmount)})`, '#B45309', true),
+          buildKeyValueRow('ครบสัญญาทั้งหมด', formatThaiDate(lastDue)),
+        ]
+      : [
+          buildKeyValueRow('วันที่กู้', formatThaiDate(loan.loan_date)),
+          buildKeyValueRow('วันที่ต้องคืน', formatThaiDate(firstDue), '#B45309', true),
+        ];
+
   return {
     type: 'flex',
-    altText: `บันทึกเงินกู้ใหม่: ${loan.borrower_name} ยอดรวม ${formatCurrency(loan.total_amount)} ครบกำหนด ${formatThaiDate(loan.due_date)}`,
+    altText:
+      count > 1
+        ? `บันทึกเงินกู้ใหม่: ${loan.borrower_name} ผ่อน ${count} งวด งวดที่ 1/${count} เก็บ ${formatCurrency(firstAmount)} (${formatThaiDate(firstDue)})`
+        : `บันทึกเงินกู้ใหม่: ${loan.borrower_name} ยอดรวม ${formatCurrency(loan.total_amount)} ครบกำหนด ${formatThaiDate(firstDue)}`,
     contents: {
       type: 'bubble',
       size: 'mega',
@@ -377,7 +532,13 @@ function buildLoanCreatedFlex(loan) {
         backgroundColor: '#0F766E',
         paddingAll: '16px',
         contents: [
-          { type: 'text', text: 'บันทึกเงินกู้ใหม่', color: '#CCFBF1', size: 'xs', weight: 'bold' },
+          {
+            type: 'text',
+            text: count > 1 ? `บันทึกเงินกู้ใหม่ (ผ่อน ${count} งวด)` : 'บันทึกเงินกู้ใหม่',
+            color: '#CCFBF1',
+            size: 'xs',
+            weight: 'bold',
+          },
           { type: 'text', text: loan.borrower_name, color: '#FFFFFF', size: 'lg', weight: 'bold', margin: 'xs', wrap: true },
         ],
       },
@@ -392,10 +553,9 @@ function buildLoanCreatedFlex(loan) {
           { type: 'separator', margin: 'md', color: '#E7E5E0' },
           buildKeyValueRow('เงินต้น', formatCurrency(loan.principal)),
           buildKeyValueRow('ดอกเบี้ย', formatCurrency(loan.interest)),
-          buildKeyValueRow('ยอดรวมต้องคืน', formatCurrency(loan.total_amount), '#0F766E', true),
+          buildKeyValueRow('ยอดรวมทั้งสัญญา', formatCurrency(loan.total_amount), '#0F766E', true),
           { type: 'separator', margin: 'md', color: '#E7E5E0' },
-          buildKeyValueRow('วันที่กู้', formatThaiDate(loan.loan_date)),
-          buildKeyValueRow('วันที่ต้องคืน', formatThaiDate(loan.due_date), '#B45309', true),
+          ...scheduleRows,
         ],
       },
       footer: {
@@ -411,7 +571,13 @@ function buildLoanCreatedFlex(loan) {
   };
 }
 
-function buildReminderItemBox(loan, accentColor, noteText) {
+function buildReminderItemBox(item, accentColor, isOverdue) {
+  const count = Number(item.installment_count || 1);
+  const roundBadge = count > 1 ? `งวดที่ ${item.installment_no}/${count}` : 'จ่ายครั้งเดียว';
+  const roundActionText = isOverdue
+    ? `${roundBadge} • เกิน ${item.days_overdue} วัน`
+    : `${roundBadge} รอบนี้เก็บ ${formatCurrency(item.amount)}`;
+
   return {
     type: 'box',
     layout: 'vertical',
@@ -426,8 +592,8 @@ function buildReminderItemBox(loan, accentColor, noteText) {
         type: 'box',
         layout: 'horizontal',
         contents: [
-          { type: 'text', text: loan.borrower_name, size: 'sm', weight: 'bold', color: '#1C1917', flex: 6, wrap: true },
-          { type: 'text', text: formatCurrency(loan.total_amount), size: 'sm', weight: 'bold', color: accentColor, align: 'end', flex: 4 },
+          { type: 'text', text: item.borrower_name, size: 'sm', weight: 'bold', color: '#1C1917', flex: 6, wrap: true },
+          { type: 'text', text: formatCurrency(item.amount), size: 'sm', weight: 'bold', color: accentColor, align: 'end', flex: 4 },
         ],
       },
       {
@@ -435,52 +601,58 @@ function buildReminderItemBox(loan, accentColor, noteText) {
         layout: 'horizontal',
         margin: 'xs',
         contents: [
-          { type: 'text', text: `โทร ${loan.phone} • ค้ำ: ${loan.guarantor_name}`, size: 'xs', color: '#57534E', flex: 7, wrap: true },
-          { type: 'text', text: noteText, size: 'xs', color: accentColor, align: 'end', flex: 3 },
+          { type: 'text', text: roundActionText, size: 'xs', weight: 'bold', color: accentColor, flex: 1, wrap: true },
+        ],
+      },
+      {
+        type: 'box',
+        layout: 'horizontal',
+        margin: 'xs',
+        contents: [
+          { type: 'text', text: `โทร ${item.phone} • ค้ำ: ${item.guarantor_name}`, size: 'xs', color: '#57534E', flex: 1, wrap: true },
         ],
       },
     ],
   };
 }
 
-function buildDailyReminderFlex({ date, overdue, dueToday }) {
-  const overdueTotal = overdue.reduce((sum, item) => sum + Number(item.total_amount), 0);
-  const dueTodayTotal = dueToday.reduce((sum, item) => sum + Number(item.total_amount), 0);
+function buildDailyReminderFlex({ date, overdueItems = [], dueTodayItems = [] }) {
+  const overdueTotal = overdueItems.reduce((sum, item) => sum + Number(item.amount), 0);
+  const dueTodayTotal = dueTodayItems.reduce((sum, item) => sum + Number(item.amount), 0);
   const grandTotal = overdueTotal + dueTodayTotal;
   const bodyContents = [];
 
-  if (overdue.length > 0) {
+  if (overdueItems.length > 0) {
     bodyContents.push({
       type: 'box',
       layout: 'horizontal',
       margin: 'none',
       contents: [
-        { type: 'text', text: `เกินกำหนด (${overdue.length} รายการ)`, size: 'sm', weight: 'bold', color: '#DC2626', flex: 6 },
+        { type: 'text', text: `เกินกำหนด (${overdueItems.length} งวด)`, size: 'sm', weight: 'bold', color: '#DC2626', flex: 6 },
         { type: 'text', text: formatCurrency(overdueTotal), size: 'sm', weight: 'bold', color: '#DC2626', align: 'end', flex: 4 },
       ],
     });
-    for (const loan of overdue) {
-      const daysOver = Math.max(1, diffDaysYmd(loan.due_date, date));
-      bodyContents.push(buildReminderItemBox(loan, '#DC2626', `เกิน ${daysOver} วัน`));
+    for (const item of overdueItems) {
+      bodyContents.push(buildReminderItemBox(item, '#DC2626', true));
     }
   }
 
-  if (overdue.length > 0 && dueToday.length > 0) {
+  if (overdueItems.length > 0 && dueTodayItems.length > 0) {
     bodyContents.push({ type: 'separator', margin: 'lg', color: '#E7E5E0' });
   }
 
-  if (dueToday.length > 0) {
+  if (dueTodayItems.length > 0) {
     bodyContents.push({
       type: 'box',
       layout: 'horizontal',
-      margin: overdue.length > 0 ? 'lg' : 'none',
+      margin: overdueItems.length > 0 ? 'lg' : 'none',
       contents: [
-        { type: 'text', text: `ครบกำหนดวันนี้ (${dueToday.length} รายการ)`, size: 'sm', weight: 'bold', color: '#B45309', flex: 6 },
+        { type: 'text', text: `ครบกำหนดวันนี้ (${dueTodayItems.length} งวด)`, size: 'sm', weight: 'bold', color: '#B45309', flex: 6 },
         { type: 'text', text: formatCurrency(dueTodayTotal), size: 'sm', weight: 'bold', color: '#B45309', align: 'end', flex: 4 },
       ],
     });
-    for (const loan of dueToday) {
-      bodyContents.push(buildReminderItemBox(loan, '#B45309', 'ครบกำหนดวันนี้'));
+    for (const item of dueTodayItems) {
+      bodyContents.push(buildReminderItemBox(item, '#B45309', false));
     }
   }
 
@@ -490,14 +662,14 @@ function buildDailyReminderFlex({ date, overdue, dueToday }) {
     layout: 'horizontal',
     margin: 'md',
     contents: [
-      { type: 'text', text: 'รวมยอดต้องติดตามทั้งหมด', size: 'sm', weight: 'bold', color: '#1C1917', flex: 6 },
+      { type: 'text', text: 'รวมยอดต้องเก็บรอบนี้ทั้งหมด', size: 'sm', weight: 'bold', color: '#1C1917', flex: 6 },
       { type: 'text', text: formatCurrency(grandTotal), size: 'md', weight: 'bold', color: '#0F766E', align: 'end', flex: 4 },
     ],
   });
 
   return {
     type: 'flex',
-    altText: `สรุปยอดค้างชำระ ${formatThaiDate(date)}: เกินกำหนด ${overdue.length} ราย, ครบกำหนดวันนี้ ${dueToday.length} ราย (รวม ${formatCurrency(grandTotal)})`,
+    altText: `สรุปเก็บรอบ ${formatThaiDate(date)}: เกินกำหนด ${overdueItems.length} งวด, ครบกำหนดวันนี้ ${dueTodayItems.length} งวด (รวม ${formatCurrency(grandTotal)})`,
     contents: {
       type: 'bubble',
       size: 'mega',
@@ -507,7 +679,7 @@ function buildDailyReminderFlex({ date, overdue, dueToday }) {
         backgroundColor: '#1C1917',
         paddingAll: '16px',
         contents: [
-          { type: 'text', text: 'สรุปแจ้งเตือนประจำวัน (08:00 น.)', color: '#D6D3D1', size: 'xs', weight: 'bold' },
+          { type: 'text', text: 'สรุปแจ้งเตือนเก็บรอบประจำวัน (08:00 น.)', color: '#D6D3D1', size: 'xs', weight: 'bold' },
           { type: 'text', text: `ประจำวันที่ ${formatThaiDate(date)}`, color: '#FFFFFF', size: 'lg', weight: 'bold', margin: 'xs' },
         ],
       },
@@ -518,7 +690,7 @@ function buildDailyReminderFlex({ date, overdue, dueToday }) {
         paddingAll: '12px',
         backgroundColor: '#F7F6F3',
         contents: [
-          { type: 'text', text: `รวมทั้งหมด ${overdue.length + dueToday.length} รายการ • Asia/Bangkok`, size: 'xxs', color: '#78716C', align: 'center' },
+          { type: 'text', text: `รวมทั้งหมด ${overdueItems.length + dueTodayItems.length} งวด • Asia/Bangkok`, size: 'xxs', color: '#78716C', align: 'center' },
         ],
       },
     },
@@ -592,10 +764,24 @@ export const staticDemoApi = {
   async createLoan(body) {
     const valid = validatePayload(body);
     const nowIso = new Date().toISOString();
+    const totalAmount = Number((valid.principal + valid.interest).toFixed(2));
+    const installments = generateInstallmentSchedule({
+      totalAmount,
+      installmentCount: valid.installment_count,
+      firstDueDate: valid.due_date,
+    }).map((item) => ({
+      id: createId(),
+      ...item,
+      status: valid.status === 'PAID' ? 'PAID' : 'PENDING',
+      paid_at: valid.status === 'PAID' ? nowIso : null,
+    }));
+
     const newLoan = {
       id: createId(),
       ...valid,
-      total_amount: Number((valid.principal + valid.interest).toFixed(2)),
+      total_amount: totalAmount,
+      due_date: installments[0].due_date,
+      installments,
       created_at: nowIso,
       updated_at: nowIso,
     };
@@ -608,6 +794,7 @@ export const staticDemoApi = {
       kind: 'loan_created',
       loanId: newLoan.id,
       borrowerName: newLoan.borrower_name,
+      installmentCount: newLoan.installment_count,
     });
     const portfolio = buildPortfolio();
 
@@ -628,12 +815,59 @@ export const staticDemoApi = {
       throw createHttpError(404, 'ไม่พบรายการเงินกู้ที่ต้องการแก้ไข');
     }
 
+    const existing = loans[idx];
+    const totalAmount = Number((valid.principal + valid.interest).toFixed(2));
+    const existingFirstDue = existing.installments?.[0]?.due_date || existing.due_date;
+    const termsChanged =
+      Number(existing.total_amount) !== totalAmount ||
+      Number(existing.installment_count || 1) !== valid.installment_count ||
+      existingFirstDue !== valid.due_date;
+
+    const nowIso = new Date().toISOString();
+    let nextInstallments;
+    if (!termsChanged && Array.isArray(existing.installments)) {
+      nextInstallments = existing.installments.map((inst) => ({ ...inst }));
+    } else {
+      nextInstallments = generateInstallmentSchedule({
+        totalAmount,
+        installmentCount: valid.installment_count,
+        firstDueDate: valid.due_date,
+      }).map((item) => ({
+        id: createId(),
+        ...item,
+        status: valid.status === 'PAID' ? 'PAID' : 'PENDING',
+        paid_at: valid.status === 'PAID' ? nowIso : null,
+      }));
+    }
+
+    if (valid.status === 'PAID') {
+      nextInstallments = nextInstallments.map((inst) => ({
+        ...inst,
+        status: 'PAID',
+        paid_at: inst.paid_at || nowIso,
+      }));
+    } else if (!termsChanged && existing.status === 'PAID' && valid.status === 'PENDING') {
+      const lastIdx = nextInstallments.length - 1;
+      nextInstallments[lastIdx] = {
+        ...nextInstallments[lastIdx],
+        status: 'PENDING',
+        paid_at: null,
+      };
+    }
+
+    const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
     const updated = {
-      ...loans[idx],
+      ...existing,
       ...valid,
-      total_amount: Number((valid.principal + valid.interest).toFixed(2)),
-      updated_at: new Date().toISOString(),
+      total_amount: totalAmount,
+      status: nextUnpaid ? 'PENDING' : 'PAID',
+      due_date: nextUnpaid
+        ? nextUnpaid.due_date
+        : nextInstallments[nextInstallments.length - 1].due_date,
+      installments: nextInstallments,
+      updated_at: nowIso,
     };
+
     loans[idx] = updated;
     writeLoansStore(loans);
 
@@ -653,10 +887,20 @@ export const staticDemoApi = {
       throw createHttpError(404, 'ไม่พบรายการเงินกู้ที่ต้องการปิดยอด');
     }
 
-    const updated = {
-      ...loans[idx],
+    const nowIso = new Date().toISOString();
+    const existing = loans[idx];
+    const nextInstallments = (existing.installments || []).map((inst) => ({
+      ...inst,
       status: 'PAID',
-      updated_at: new Date().toISOString(),
+      paid_at: inst.paid_at || nowIso,
+    }));
+
+    const updated = {
+      ...existing,
+      status: 'PAID',
+      due_date: nextInstallments[nextInstallments.length - 1]?.due_date || existing.due_date,
+      installments: nextInstallments,
+      updated_at: nowIso,
     };
     loans[idx] = updated;
     writeLoansStore(loans);
@@ -664,6 +908,58 @@ export const staticDemoApi = {
     const portfolio = buildPortfolio();
     return {
       loan: enrichLoan(updated, portfolio.today),
+      summary: portfolio.summary,
+      counts: portfolio.counts,
+      today: portfolio.today,
+    };
+  },
+
+  async toggleInstallment(loanId, installmentNo) {
+    const targetNo = Number(installmentNo);
+    const loans = readLoansStore();
+    const idx = loans.findIndex((item) => item.id === loanId);
+    if (idx === -1) {
+      throw createHttpError(404, 'ไม่พบรายการเงินกู้');
+    }
+
+    const existing = loans[idx];
+    const targetIdx = (existing.installments || []).findIndex(
+      (inst) => Number(inst.installment_no) === targetNo
+    );
+    if (targetIdx === -1) {
+      throw createHttpError(404, 'ไม่พบงวดชำระที่ต้องการอัปเดต');
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextInstallments = existing.installments.map((inst, i) => {
+      if (i !== targetIdx) return inst;
+      const nextStatus = inst.status === 'PAID' ? 'PENDING' : 'PAID';
+      return {
+        ...inst,
+        status: nextStatus,
+        paid_at: nextStatus === 'PAID' ? nowIso : null,
+      };
+    });
+
+    const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
+    const updated = {
+      ...existing,
+      status: nextUnpaid ? 'PENDING' : 'PAID',
+      due_date: nextUnpaid
+        ? nextUnpaid.due_date
+        : nextInstallments[nextInstallments.length - 1].due_date,
+      installments: nextInstallments,
+      updated_at: nowIso,
+    };
+    loans[idx] = updated;
+    writeLoansStore(loans);
+
+    const portfolio = buildPortfolio();
+    const enrichedLoan = enrichLoan(updated, portfolio.today);
+    const toggled = enrichedLoan.installments.find((inst) => inst.installment_no === targetNo);
+    return {
+      loan: enrichedLoan,
+      toggled,
       summary: portfolio.summary,
       counts: portfolio.counts,
       today: portfolio.today,
@@ -696,17 +992,45 @@ export const staticDemoApi = {
 
   async triggerDemoDailyReminder() {
     const today = getTodayBangkokClient();
-    const enriched = readLoansStore().map((item) => enrichLoan(item, today));
-    const overdue = enriched.filter((loan) => loan.display_status === 'OVERDUE');
-    const dueToday = enriched.filter((loan) => loan.display_status === 'DUE_TODAY');
+    const loans = readLoansStore();
+    const overdueItems = [];
+    const dueTodayItems = [];
 
-    if (overdue.length === 0 && dueToday.length === 0) {
+    for (const loan of loans) {
+      if (loan.status === 'PAID') continue;
+      for (const inst of loan.installments || []) {
+        if (inst.status === 'PAID') continue;
+        const item = {
+          loan_id: loan.id,
+          borrower_name: loan.borrower_name,
+          phone: loan.phone,
+          guarantor_name: loan.guarantor_name,
+          principal: loan.principal,
+          interest: loan.interest,
+          total_amount: loan.total_amount,
+          installment_count: loan.installment_count || 1,
+          installment_no: inst.installment_no,
+          due_date: inst.due_date,
+          amount: inst.amount,
+        };
+        if (inst.due_date < today) {
+          overdueItems.push({ ...item, days_overdue: Math.max(1, diffDaysYmd(inst.due_date, today)) });
+        } else if (inst.due_date === today) {
+          dueTodayItems.push({ ...item, days_overdue: 0 });
+        }
+      }
+    }
+
+    overdueItems.sort((a, b) => a.due_date.localeCompare(b.due_date) || b.amount - a.amount);
+    dueTodayItems.sort((a, b) => b.amount - a.amount);
+
+    if (overdueItems.length === 0 && dueTodayItems.length === 0) {
       return {
         timezone: 'Asia/Bangkok',
         date: today,
         skipped: true,
         sent: false,
-        reason: 'ไม่มีรายการครบกำหนดวันนี้หรือเกินกำหนด',
+        reason: 'ไม่มีงวดที่ครบกำหนดวันนี้หรือเกินกำหนด',
         overdueCount: 0,
         dueTodayCount: 0,
       };
@@ -714,8 +1038,8 @@ export const staticDemoApi = {
 
     const preview = appendLog(
       'daily_reminder',
-      buildDailyReminderFlex({ date: today, overdue, dueToday }),
-      { kind: 'daily_reminder', date: today, overdueCount: overdue.length, dueTodayCount: dueToday.length }
+      buildDailyReminderFlex({ date: today, overdueItems, dueTodayItems }),
+      { kind: 'daily_reminder', date: today, overdueCount: overdueItems.length, dueTodayCount: dueTodayItems.length }
     );
 
     return {
@@ -724,8 +1048,8 @@ export const staticDemoApi = {
       skipped: false,
       sent: false,
       simulated: true,
-      overdueCount: overdue.length,
-      dueTodayCount: dueToday.length,
+      overdueCount: overdueItems.length,
+      dueTodayCount: dueTodayItems.length,
       preview,
     };
   },

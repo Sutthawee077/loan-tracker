@@ -3,6 +3,7 @@ import { formatCurrency } from '../utils/format';
 export default function SummaryCards({ summary, activeStatus, onSelectStatus }) {
   const dueTodayCount = summary?.due_today_count ?? 0;
   const overdueCount = summary?.overdue_count ?? 0;
+  const collectedActive = Number(summary?.total_collected_active ?? 0);
 
   const cards = [
     {
@@ -20,7 +21,10 @@ export default function SummaryCards({ summary, activeStatus, onSelectStatus }) 
       label: 'ยอดค้างรับรวม',
       figure: formatCurrency(summary?.total_pending_receivable ?? 0),
       unit: null,
-      subtext: `รวมดอกเบี้ย ${formatCurrency(summary?.total_pending_interest ?? 0)}`,
+      subtext:
+        collectedActive > 0
+          ? `เก็บงวดแล้ว ${formatCurrency(collectedActive)}`
+          : `รวมดอกเบี้ย ${formatCurrency(summary?.total_pending_interest ?? 0)}`,
       valueColor: 'text-[#0F766E]',
       dotColor: null,
       filterStatus: null,
@@ -30,7 +34,7 @@ export default function SummaryCards({ summary, activeStatus, onSelectStatus }) 
       label: 'ครบกำหนดวันนี้',
       figure: String(dueTodayCount),
       unit: 'รายการ',
-      subtext: `ยอดรวม ${formatCurrency(summary?.due_today_amount ?? 0)}`,
+      subtext: `เก็บรอบนี้ ${formatCurrency(summary?.due_today_amount ?? 0)}`,
       valueColor: dueTodayCount > 0 ? 'text-[#B45309]' : 'text-[#1C1917]',
       dotColor: dueTodayCount > 0 ? 'bg-amber-500' : 'bg-stone-300',
       filterStatus: 'DUE_TODAY',
@@ -40,7 +44,7 @@ export default function SummaryCards({ summary, activeStatus, onSelectStatus }) 
       label: 'เกินกำหนด',
       figure: String(overdueCount),
       unit: 'รายการ',
-      subtext: `ยอดรวม ${formatCurrency(summary?.overdue_amount ?? 0)}`,
+      subtext: `ค้างรอบนี้ ${formatCurrency(summary?.overdue_amount ?? 0)}`,
       valueColor: overdueCount > 0 ? 'text-[#B91C1C]' : 'text-[#1C1917]',
       dotColor: overdueCount > 0 ? 'bg-red-500' : 'bg-stone-300',
       filterStatus: 'OVERDUE',

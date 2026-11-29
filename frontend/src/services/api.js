@@ -102,6 +102,14 @@ const serverApi = {
       method: 'PATCH',
     });
   },
+  toggleInstallment(loanId, installmentNo) {
+    return request(
+      `/api/loans/${encodeURIComponent(loanId)}/installments/${encodeURIComponent(installmentNo)}/toggle`,
+      {
+        method: 'PATCH',
+      }
+    );
+  },
   deleteLoan(id) {
     return request(`/api/loans/${encodeURIComponent(id)}`, {
       method: 'DELETE',

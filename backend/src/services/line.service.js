@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { formatThaiDate, getNowBangkokFormatted, diffDaysYmd } = require('../utils/date');
+const { formatThaiDate, getNowBangkokFormatted } = require('../utils/date');
 
 const LINE_PUSH_ENDPOINT = 'https://api.line.me/v2/bot/message/push';
 const MAX_LOGS = 25;
@@ -62,6 +62,37 @@ function buildKeyValueRow(label, value, valueColor = '#1C1917', bold = false) {
 }
 
 function buildLoanCreatedFlexMessage(loan) {
+  const count = Number(loan.installment_count || 1);
+  const firstInst = loan.installments && loan.installments[0];
+  const lastInst =
+    loan.installments && loan.installments[loan.installments.length - 1];
+  const firstDue = firstInst ? firstInst.due_date : loan.due_date;
+  const firstAmount = firstInst ? firstInst.amount : loan.total_amount;
+  const lastDue = lastInst ? lastInst.due_date : loan.due_date;
+
+  const scheduleRows =
+    count > 1
+      ? [
+          buildKeyValueRow('วันที่กู้', formatThaiDate(loan.loan_date)),
+          buildKeyValueRow(
+            'แผนการผ่อน',
+            `${count} งวด • งวดละ ${formatBaht(firstAmount)}`,
+            '#1C1917',
+            true
+          ),
+          buildKeyValueRow(
+            `งวดที่ 1/${count}`,
+            `${formatThaiDate(firstDue)} (${formatBaht(firstAmount)})`,
+            '#B45309',
+            true
+          ),
+          buildKeyValueRow('ครบสัญญาทั้งหมด', formatThaiDate(lastDue)),
+        ]
+      : [
+          buildKeyValueRow('วันที่กู้', formatThaiDate(loan.loan_date)),
+          buildKeyValueRow('วันที่ต้องคืน', formatThaiDate(firstDue), '#B45309', true),
+        ];
+
   const bubble = {
     type: 'bubble',
     size: 'mega',
@@ -73,7 +104,7 @@ function buildLoanCreatedFlexMessage(loan) {
       contents: [
         {
           type: 'text',
-          text: 'บันทึกเงินกู้ใหม่',
+          text: count > 1 ? `บันทึกเงินกู้ใหม่ (ผ่อน ${count} งวด)` : 'บันทึกเงินกู้ใหม่',
           color: '#CCFBF1',
           size: 'xs',
           weight: 'bold',
@@ -100,10 +131,9 @@ function buildLoanCreatedFlexMessage(loan) {
         { type: 'separator', margin: 'md', color: '#E7E5E0' },
         buildKeyValueRow('เงินต้น', formatBaht(loan.principal)),
         buildKeyValueRow('ดอกเบี้ย', formatBaht(loan.interest)),
-        buildKeyValueRow('ยอดรวมต้องคืน', formatBaht(loan.total_amount), '#0F766E', true),
+        buildKeyValueRow('ยอดรวมทั้งสัญญา', formatBaht(loan.total_amount), '#0F766E', true),
         { type: 'separator', margin: 'md', color: '#E7E5E0' },
-        buildKeyValueRow('วันที่กู้', formatThaiDate(loan.loan_date)),
-        buildKeyValueRow('วันที่ต้องคืน', formatThaiDate(loan.due_date), '#B45309', true),
+        ...scheduleRows,
       ],
     },
     footer: {
@@ -123,14 +153,28 @@ function buildLoanCreatedFlexMessage(loan) {
     },
   };
 
+  const altText =
+    count > 1
+      ? `บันทึกเงินกู้ใหม่: ${loan.borrower_name} ผ่อน ${count} งวด งวดที่ 1/${count} เก็บ ${formatBaht(firstAmount)} (${formatThaiDate(firstDue)})`
+      : `บันทึกเงินกู้ใหม่: ${loan.borrower_name} ยอดรวม ${formatBaht(loan.total_amount)} ครบกำหนด ${formatThaiDate(firstDue)}`;
+
   return {
     type: 'flex',
-    altText: `บันทึกเงินกู้ใหม่: ${loan.borrower_name} ยอดรวม ${formatBaht(loan.total_amount)} ครบกำหนด ${formatThaiDate(loan.due_date)}`,
+    altText,
     contents: bubble,
   };
 }
 
-function buildReminderItemBox(loan, accentColor, noteText) {
+function buildReminderItemBox(item, accentColor, isOverdue) {
+  const count = Number(item.installment_count || 1);
+  const roundBadge =
+    count > 1
+      ? `งวดที่ ${item.installment_no}/${count}`
+      : 'จ่ายครั้งเดียว';
+  const roundActionText = isOverdue
+    ? `${roundBadge} • เกิน ${item.days_overdue} วัน`
+    : `${roundBadge} รอบนี้เก็บ ${formatBaht(item.amount)}`;
+
   return {
     type: 'box',
     layout: 'vertical',
@@ -147,7 +191,7 @@ function buildReminderItemBox(loan, accentColor, noteText) {
         contents: [
           {
             type: 'text',
-            text: loan.borrower_name,
+            text: item.borrower_name,
             size: 'sm',
             weight: 'bold',
             color: '#1C1917',
@@ -156,7 +200,7 @@ function buildReminderItemBox(loan, accentColor, noteText) {
           },
           {
             type: 'text',
-            text: formatBaht(loan.total_amount),
+            text: formatBaht(item.amount),
             size: 'sm',
             weight: 'bold',
             color: accentColor,
@@ -172,19 +216,27 @@ function buildReminderItemBox(loan, accentColor, noteText) {
         contents: [
           {
             type: 'text',
-            text: `โทร ${loan.phone} • ค้ำ: ${loan.guarantor_name}`,
+            text: roundActionText,
             size: 'xs',
-            color: '#57534E',
-            flex: 7,
+            weight: 'bold',
+            color: accentColor,
+            flex: 1,
             wrap: true,
           },
+        ],
+      },
+      {
+        type: 'box',
+        layout: 'horizontal',
+        margin: 'xs',
+        contents: [
           {
             type: 'text',
-            text: noteText,
+            text: `โทร ${item.phone} • ค้ำ: ${item.guarantor_name}`,
             size: 'xs',
-            color: accentColor,
-            align: 'end',
-            flex: 3,
+            color: '#57534E',
+            flex: 1,
+            wrap: true,
           },
         ],
       },
@@ -192,14 +244,14 @@ function buildReminderItemBox(loan, accentColor, noteText) {
   };
 }
 
-function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
-  const overdueTotal = overdue.reduce((sum, item) => sum + Number(item.total_amount), 0);
-  const dueTodayTotal = dueToday.reduce((sum, item) => sum + Number(item.total_amount), 0);
+function buildDailyReminderFlexMessage({ date, overdueItems = [], dueTodayItems = [] }) {
+  const overdueTotal = overdueItems.reduce((sum, item) => sum + Number(item.amount), 0);
+  const dueTodayTotal = dueTodayItems.reduce((sum, item) => sum + Number(item.amount), 0);
   const grandTotal = overdueTotal + dueTodayTotal;
 
   const bodyContents = [];
 
-  if (overdue.length > 0) {
+  if (overdueItems.length > 0) {
     bodyContents.push({
       type: 'box',
       layout: 'horizontal',
@@ -207,7 +259,7 @@ function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
       contents: [
         {
           type: 'text',
-          text: `เกินกำหนด (${overdue.length} รายการ)`,
+          text: `เกินกำหนด (${overdueItems.length} งวด)`,
           size: 'sm',
           weight: 'bold',
           color: '#DC2626',
@@ -225,25 +277,24 @@ function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
       ],
     });
 
-    for (const loan of overdue) {
-      const daysOver = Math.max(1, diffDaysYmd(loan.due_date, date));
-      bodyContents.push(buildReminderItemBox(loan, '#DC2626', `เกิน ${daysOver} วัน`));
+    for (const item of overdueItems) {
+      bodyContents.push(buildReminderItemBox(item, '#DC2626', true));
     }
   }
 
-  if (overdue.length > 0 && dueToday.length > 0) {
+  if (overdueItems.length > 0 && dueTodayItems.length > 0) {
     bodyContents.push({ type: 'separator', margin: 'lg', color: '#E7E5E0' });
   }
 
-  if (dueToday.length > 0) {
+  if (dueTodayItems.length > 0) {
     bodyContents.push({
       type: 'box',
       layout: 'horizontal',
-      margin: overdue.length > 0 ? 'lg' : 'none',
+      margin: overdueItems.length > 0 ? 'lg' : 'none',
       contents: [
         {
           type: 'text',
-          text: `ครบกำหนดวันนี้ (${dueToday.length} รายการ)`,
+          text: `ครบกำหนดวันนี้ (${dueTodayItems.length} งวด)`,
           size: 'sm',
           weight: 'bold',
           color: '#B45309',
@@ -261,8 +312,8 @@ function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
       ],
     });
 
-    for (const loan of dueToday) {
-      bodyContents.push(buildReminderItemBox(loan, '#B45309', 'ครบกำหนดวันนี้'));
+    for (const item of dueTodayItems) {
+      bodyContents.push(buildReminderItemBox(item, '#B45309', false));
     }
   }
 
@@ -274,7 +325,7 @@ function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
     contents: [
       {
         type: 'text',
-        text: 'รวมยอดต้องติดตามทั้งหมด',
+        text: 'รวมยอดต้องเก็บรอบนี้ทั้งหมด',
         size: 'sm',
         weight: 'bold',
         color: '#1C1917',
@@ -303,7 +354,7 @@ function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
       contents: [
         {
           type: 'text',
-          text: 'สรุปแจ้งเตือนประจำวัน (08:00 น.)',
+          text: 'สรุปแจ้งเตือนเก็บรอบประจำวัน (08:00 น.)',
           color: '#D6D3D1',
           size: 'xs',
           weight: 'bold',
@@ -332,7 +383,7 @@ function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
       contents: [
         {
           type: 'text',
-          text: `รวมทั้งหมด ${overdue.length + dueToday.length} รายการ • Asia/Bangkok`,
+          text: `รวมทั้งหมด ${overdueItems.length + dueTodayItems.length} งวด • Asia/Bangkok`,
           size: 'xxs',
           color: '#78716C',
           align: 'center',
@@ -343,7 +394,7 @@ function buildDailyReminderFlexMessage({ date, overdue, dueToday }) {
 
   return {
     type: 'flex',
-    altText: `สรุปยอดค้างชำระ ${formatThaiDate(date)}: เกินกำหนด ${overdue.length} ราย, ครบกำหนดวันนี้ ${dueToday.length} ราย (รวม ${formatBaht(grandTotal)})`,
+    altText: `สรุปเก็บรอบ ${formatThaiDate(date)}: เกินกำหนด ${overdueItems.length} งวด, ครบกำหนดวันนี้ ${dueTodayItems.length} งวด (รวม ${formatBaht(grandTotal)})`,
     contents: bubble,
   };
 }
@@ -449,34 +500,43 @@ async function sendLoanCreatedNotification(loan) {
     kind: 'loan_created',
     loanId: loan.id,
     borrowerName: loan.borrower_name,
+    installmentCount: loan.installment_count,
     totalAmount: loan.total_amount,
     dueDate: loan.due_date,
   });
 }
 
-async function sendDailyReminderNotification({ date, overdue, dueToday }) {
-  if (overdue.length === 0 && dueToday.length === 0) {
+async function sendDailyReminderNotification({
+  date,
+  overdueItems = [],
+  dueTodayItems = [],
+}) {
+  if (overdueItems.length === 0 && dueTodayItems.length === 0) {
     return {
       skipped: true,
       sent: false,
-      reason: 'ไม่มีรายการครบกำหนดวันนี้หรือเกินกำหนด',
+      reason: 'ไม่มีงวดที่ครบกำหนดวันนี้หรือเกินกำหนด',
       overdueCount: 0,
       dueTodayCount: 0,
     };
   }
 
-  const flexMessage = buildDailyReminderFlexMessage({ date, overdue, dueToday });
+  const flexMessage = buildDailyReminderFlexMessage({
+    date,
+    overdueItems,
+    dueTodayItems,
+  });
   const pushResult = await pushLineMessage([flexMessage], {
     kind: 'daily_reminder',
     date,
-    overdueCount: overdue.length,
-    dueTodayCount: dueToday.length,
+    overdueCount: overdueItems.length,
+    dueTodayCount: dueTodayItems.length,
   });
 
   return {
     skipped: false,
-    overdueCount: overdue.length,
-    dueTodayCount: dueToday.length,
+    overdueCount: overdueItems.length,
+    dueTodayCount: dueTodayItems.length,
     ...pushResult,
   };
 }

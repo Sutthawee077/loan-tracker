@@ -45,6 +45,18 @@ async function payLoan(req, res, next) {
   }
 }
 
+async function toggleInstallment(req, res, next) {
+  try {
+    const result = await loanService.toggleInstallment(
+      req.params.id,
+      req.params.installmentNo
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function deleteLoan(req, res, next) {
   try {
     const result = await loanService.removeLoan(req.params.id);
@@ -73,6 +85,7 @@ module.exports = {
   createLoan,
   updateLoan,
   payLoan,
+  toggleInstallment,
   deleteLoan,
   resetDemoData,
 };
