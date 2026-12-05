@@ -20,11 +20,14 @@ types.setTypeParser(1082, (val) => val);
 types.setTypeParser(1700, (val) => (val === null ? null : parseFloat(val)));
 
 const DEMO_DATA_PATH = path.resolve(__dirname, '../../data/demo-loans.json');
+const DEMO_PASSKEYS_PATH = path.resolve(__dirname, '../../data/demo-passkeys.json');
 const DEMO_STORE_VERSION = 3;
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 let pool = null;
 let initDbPromise = null;
 const demoClaimedExecutions = new Set();
+const demoChallenges = new Map();
 
 function getDatabaseUrl() {
   return (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
@@ -1358,6 +1361,234 @@ function resetDemoLoans() {
   return seed.map((row) => normalizeRow(row));
 }
 
+function parseTransports(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizePasskey(row) {
+  return {
+    credential_id: String(row.credential_id),
+    public_key: String(row.public_key),
+    counter: Number(row.counter || 0),
+    transports: parseTransports(row.transports),
+    device_name: typeof row.device_name === 'string' && row.device_name.trim()
+      ? row.device_name.trim()
+      : 'อุปกรณ์นี้',
+    created_at: row.created_at || null,
+    last_used_at: row.last_used_at || null,
+  };
+}
+
+function readDemoPasskeys() {
+  if (!fs.existsSync(DEMO_PASSKEYS_PATH)) {
+    return [];
+  }
+  try {
+    const raw = fs.readFileSync(DEMO_PASSKEYS_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(normalizePasskey) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDemoPasskeys(items) {
+  const dir = path.dirname(DEMO_PASSKEYS_PATH);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(DEMO_PASSKEYS_PATH, JSON.stringify(items, null, 2), 'utf8');
+}
+
+async function listPasskeys() {
+  if (isPostgresMode()) {
+    const { rows } = await getPool().query(
+      `SELECT credential_id, public_key, counter, transports, device_name, created_at, last_used_at
+       FROM webauthn_credentials
+       ORDER BY created_at DESC`
+    );
+    return rows.map(normalizePasskey);
+  }
+  return readDemoPasskeys().sort((a, b) =>
+    String(b.created_at || '').localeCompare(String(a.created_at || ''))
+  );
+}
+
+async function findPasskeyById(credentialId) {
+  if (!credentialId) return null;
+  if (isPostgresMode()) {
+    const { rows } = await getPool().query(
+      `SELECT credential_id, public_key, counter, transports, device_name, created_at, last_used_at
+       FROM webauthn_credentials
+       WHERE credential_id = $1`,
+      [String(credentialId)]
+    );
+    return rows[0] ? normalizePasskey(rows[0]) : null;
+  }
+  const found = readDemoPasskeys().find((item) => item.credential_id === String(credentialId));
+  return found ? normalizePasskey(found) : null;
+}
+
+async function savePasskey({
+  credential_id,
+  public_key,
+  counter = 0,
+  transports = [],
+  device_name = 'อุปกรณ์นี้',
+}) {
+  const safeDeviceName =
+    typeof device_name === 'string' && device_name.trim()
+      ? device_name.trim().slice(0, 150)
+      : 'อุปกรณ์นี้';
+  const safeTransports = Array.isArray(transports) ? transports : [];
+  const safeCounter = Number(counter || 0);
+
+  if (isPostgresMode()) {
+    const { rows } = await getPool().query(
+      `INSERT INTO webauthn_credentials (
+         credential_id, public_key, counter, transports, device_name, created_at
+       ) VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (credential_id) DO UPDATE
+         SET public_key = EXCLUDED.public_key,
+             counter = EXCLUDED.counter,
+             transports = EXCLUDED.transports,
+             device_name = EXCLUDED.device_name
+       RETURNING credential_id, public_key, counter, transports, device_name, created_at, last_used_at`,
+      [
+        String(credential_id),
+        String(public_key),
+        safeCounter,
+        JSON.stringify(safeTransports),
+        safeDeviceName,
+      ]
+    );
+    return normalizePasskey(rows[0]);
+  }
+
+  const nowIso = new Date().toISOString();
+  const list = readDemoPasskeys();
+  const idx = list.findIndex((item) => item.credential_id === String(credential_id));
+  const record = normalizePasskey({
+    credential_id: String(credential_id),
+    public_key: String(public_key),
+    counter: safeCounter,
+    transports: safeTransports,
+    device_name: safeDeviceName,
+    created_at: idx >= 0 ? list[idx].created_at || nowIso : nowIso,
+    last_used_at: idx >= 0 ? list[idx].last_used_at || null : null,
+  });
+  if (idx >= 0) {
+    list[idx] = record;
+  } else {
+    list.unshift(record);
+  }
+  writeDemoPasskeys(list);
+  return record;
+}
+
+async function updatePasskeyCounter(credentialId, newCounter) {
+  const safeCounter = Number(newCounter || 0);
+  if (isPostgresMode()) {
+    await getPool().query(
+      `UPDATE webauthn_credentials
+       SET counter = $2, last_used_at = NOW()
+       WHERE credential_id = $1`,
+      [String(credentialId), safeCounter]
+    );
+    return;
+  }
+  const list = readDemoPasskeys();
+  const idx = list.findIndex((item) => item.credential_id === String(credentialId));
+  if (idx >= 0) {
+    list[idx] = {
+      ...list[idx],
+      counter: safeCounter,
+      last_used_at: new Date().toISOString(),
+    };
+    writeDemoPasskeys(list);
+  }
+}
+
+async function deletePasskey(credentialId) {
+  if (!credentialId) return false;
+  if (isPostgresMode()) {
+    const { rowCount } = await getPool().query(
+      'DELETE FROM webauthn_credentials WHERE credential_id = $1',
+      [String(credentialId)]
+    );
+    return rowCount > 0;
+  }
+  const list = readDemoPasskeys();
+  const next = list.filter((item) => item.credential_id !== String(credentialId));
+  if (next.length === list.length) return false;
+  writeDemoPasskeys(next);
+  return true;
+}
+
+async function saveWebAuthnChallenge(challenge, kind) {
+  const id = crypto.randomUUID();
+  const expiresAtIso = new Date(Date.now() + CHALLENGE_TTL_MS).toISOString();
+
+  if (isPostgresMode()) {
+    const p = getPool();
+    await p.query('DELETE FROM webauthn_challenges WHERE expires_at < NOW()');
+    await p.query(
+      `INSERT INTO webauthn_challenges (id, challenge, kind, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [id, String(challenge), String(kind), expiresAtIso]
+    );
+    return id;
+  }
+
+  const now = Date.now();
+  for (const [k, v] of demoChallenges.entries()) {
+    if (v.expiresAt <= now) {
+      demoChallenges.delete(k);
+    }
+  }
+  demoChallenges.set(id, {
+    challenge: String(challenge),
+    kind: String(kind),
+    expiresAt: now + CHALLENGE_TTL_MS,
+  });
+  return id;
+}
+
+async function consumeWebAuthnChallenge(challengeId, kind) {
+  if (!challengeId || typeof challengeId !== 'string') {
+    return null;
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)) {
+    return null;
+  }
+
+  if (isPostgresMode()) {
+    const { rows } = await getPool().query(
+      `DELETE FROM webauthn_challenges
+       WHERE id = $1 AND kind = $2 AND expires_at > NOW()
+       RETURNING challenge`,
+      [challengeId, String(kind)]
+    );
+    return rows[0] ? rows[0].challenge : null;
+  }
+
+  const entry = demoChallenges.get(challengeId);
+  demoChallenges.delete(challengeId);
+  if (!entry || entry.kind !== String(kind) || entry.expiresAt <= Date.now()) {
+    return null;
+  }
+  return entry.challenge;
+}
+
 module.exports = {
   initDb,
   ensureDbReady,
@@ -1374,4 +1605,11 @@ module.exports = {
   deleteLoan,
   findInstallmentsForDailyReminder,
   resetDemoLoans,
+  listPasskeys,
+  findPasskeyById,
+  savePasskey,
+  updatePasskeyCounter,
+  deletePasskey,
+  saveWebAuthnChallenge,
+  consumeWebAuthnChallenge,
 };

@@ -923,6 +923,8 @@ export const staticDemoApi = {
       staticDemo: true,
       lineConfigured: false,
       timezone: 'Asia/Bangkok',
+      passkeyCount: 0,
+      hasPasskey: false,
     };
   },
 
@@ -1416,5 +1418,23 @@ export const staticDemoApi = {
       lineConfigured: false,
       logs: readLogsStore(),
     };
+  },
+  async listPasskeys() {
+    return { passkeys: [] };
+  },
+  async getPasskeyRegisterOptions() {
+    throw createHttpError(400, 'โหมดทดลองบนเบราว์เซอร์ไม่รองรับการผูกสแกนหน้า');
+  },
+  async verifyPasskeyRegister() {
+    throw createHttpError(400, 'โหมดทดลองบนเบราว์เซอร์ไม่รองรับการผูกสแกนหน้า');
+  },
+  async deletePasskey() {
+    throw createHttpError(400, 'โหมดทดลองบนเบราว์เซอร์ไม่รองรับการผูกสแกนหน้า');
+  },
+  async getPasskeyLoginOptions() {
+    throw createHttpError(400, 'โหมดทดลองบนเบราว์เซอร์ไม่รองรับการผูกสแกนหน้า');
+  },
+  async verifyPasskeyLogin() {
+    throw createHttpError(400, 'โหมดทดลองบนเบราว์เซอร์ไม่รองรับการผูกสแกนหน้า');
   },
 };

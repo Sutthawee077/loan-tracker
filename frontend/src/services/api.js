@@ -78,6 +78,38 @@ const serverApi = {
   getSession() {
     return request('/api/auth/session');
   },
+  listPasskeys() {
+    return request('/api/auth/passkeys');
+  },
+  getPasskeyRegisterOptions() {
+    return request('/api/auth/passkeys/register/options', {
+      method: 'POST',
+    });
+  },
+  verifyPasskeyRegister(payload) {
+    return request('/api/auth/passkeys/register/verify', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+  deletePasskey(credentialId) {
+    return request(`/api/auth/passkeys/${encodeURIComponent(credentialId)}`, {
+      method: 'DELETE',
+    });
+  },
+  getPasskeyLoginOptions() {
+    return request('/api/auth/passkeys/login/options', {
+      method: 'POST',
+      auth: false,
+    });
+  },
+  verifyPasskeyLogin(payload) {
+    return request('/api/auth/passkeys/login/verify', {
+      method: 'POST',
+      body: payload,
+      auth: false,
+    });
+  },
   getLoans({ search = '', status = 'ALL' } = {}) {
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());

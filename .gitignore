@@ -2,5 +2,6 @@ node_modules/
 .env
 frontend/dist/
 backend/data/demo-loans.json
+backend/data/demo-passkeys.json
 .DS_Store
 *.log

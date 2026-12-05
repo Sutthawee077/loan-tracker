@@ -45,7 +45,7 @@
 3. **ตั้ง Environment Variables บน Vercel (Production)**
    - `NODE_ENV=production`
    - `DEMO_MODE=false`
-   - `APP_PIN=<รหัส PIN จริง>` (มีระบบจำกัดการเดารหัสผิดเกิน 8 ครั้งใน 15 นาที)
+   - `APP_PIN=<รหัส PIN จริง>` (มีระบบจำกัดการเดารหัสผิดเกิน 8 ครั้งใน 15 นาที และสามารถเปิดใช้งาน **สแกนหน้า / ลายนิ้วมือ (Passkey / WebAuthn)** เพิ่มจากปุ่ม **สแกนหน้า** บนแถบด้านบนได้ทันทีหลังเข้าสู่ระบบ)
    - `JWT_SECRET=<สตริงสุ่ม 32+ ตัวอักษร>`
    - `LINE_CHANNEL_ACCESS_TOKEN=<Token จาก LINE Developers>`
    - `LINE_TARGET_ID=<Your user ID จาก Basic settings>`

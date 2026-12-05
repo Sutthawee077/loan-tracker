@@ -1,12 +1,22 @@
 import { useState, useRef, useEffect } from 'react';
-import { Lock, Delete, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Lock, Delete, ArrowRight, ShieldCheck, ScanFace } from 'lucide-react';
+import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { api } from '../services/api';
 
-export default function PinGate({ demoMode, staticDemo = false, initialMessage, onAuthenticated }) {
+export default function PinGate({
+  demoMode,
+  staticDemo = false,
+  hasPasskey = false,
+  initialMessage,
+  onAuthenticated,
+}) {
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
+  const [biometricLoading, setBiometricLoading] = useState(false);
   const [error, setError] = useState(initialMessage || '');
   const inputRef = useRef(null);
+
+  const canUseBiometric = !staticDemo && hasPasskey && browserSupportsWebAuthn();
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -57,12 +67,33 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
   }
 
   function handleClear() {
-    if (loading) return;
+    if (loading || biometricLoading) return;
     setError('');
     setPin('');
     inputRef.current?.focus();
   }
 
+  async function handleBiometricUnlock() {
+    if (loading || biometricLoading) return;
+    setError('');
+    setBiometricLoading(true);
+    try {
+      const { challengeId, options } = await api.getPasskeyLoginOptions();
+      const response = await startAuthentication({ optionsJSON: options });
+      const result = await api.verifyPasskeyLogin({ challengeId, response });
+      onAuthenticated(result);
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        setError('ยกเลิกการสแกนหน้า / ลายนิ้วมือ สามารถกดลองใหม่หรือกรอกรหัส PIN ได้');
+      } else {
+        setError(err?.message || 'ไม่สามารถปลดล็อกด้วยสแกนหน้า / ลายนิ้วมือได้');
+      }
+    } finally {
+      setBiometricLoading(false);
+    }
+  }
+
+  const busy = loading || biometricLoading;
   const keypadDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
@@ -81,6 +112,28 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
         </div>
 
         <form onSubmit={handleFormSubmit} className="mt-6 space-y-4">
+          {canUseBiometric && (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={handleBiometricUnlock}
+                disabled={busy}
+                className="w-full h-11 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ScanFace className="w-4 h-4" strokeWidth={1.5} />
+                <span>
+                  {biometricLoading ? 'กำลังยืนยันตัวตน...' : 'ปลดล็อกด้วยสแกนหน้า / ลายนิ้วมือ'}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-[#E7E5E0]" />
+                <span className="text-xs text-[#78716C]">หรือกรอกรหัส PIN</span>
+                <div className="h-px flex-1 bg-[#E7E5E0]" />
+              </div>
+            </div>
+          )}
+
           <div>
             <label htmlFor="pin-input" className="sr-only">
               รหัส PIN
@@ -98,7 +151,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
                 setPin(e.target.value.replace(/\s/g, ''));
               }}
               placeholder="กรอกรหัส PIN"
-              disabled={loading}
+              disabled={busy}
               className="w-full h-12 px-4 text-center text-lg font-figure tracking-[0.3em] bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg text-[#1C1917] placeholder:text-[#A8A29E] placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15 transition-colors"
             />
           </div>
@@ -118,7 +171,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
                 key={digit}
                 type="button"
                 onClick={() => appendDigit(digit)}
-                disabled={loading}
+                disabled={busy}
                 className="h-11 rounded-lg border border-[#E7E5E0] bg-[#FAFAF9] hover:bg-[#F2F0EB] active:bg-[#E7E5E0] text-[#1C1917] font-figure text-base font-medium transition-colors cursor-pointer disabled:opacity-50"
               >
                 {digit}
@@ -127,7 +180,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
             <button
               type="button"
               onClick={handleClear}
-              disabled={loading}
+              disabled={busy}
               className="h-11 rounded-lg border border-[#E7E5E0] bg-[#FAFAF9] hover:bg-[#F2F0EB] text-[#57534E] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
             >
               ล้าง
@@ -135,7 +188,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
             <button
               type="button"
               onClick={() => appendDigit('0')}
-              disabled={loading}
+              disabled={busy}
               className="h-11 rounded-lg border border-[#E7E5E0] bg-[#FAFAF9] hover:bg-[#F2F0EB] active:bg-[#E7E5E0] text-[#1C1917] font-figure text-base font-medium transition-colors cursor-pointer disabled:opacity-50"
             >
               0
@@ -143,7 +196,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
             <button
               type="button"
               onClick={handleBackspace}
-              disabled={loading}
+              disabled={busy}
               aria-label="ลบตัวเลข"
               className="h-11 rounded-lg border border-[#E7E5E0] bg-[#FAFAF9] hover:bg-[#F2F0EB] text-[#57534E] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -153,8 +206,12 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
 
           <button
             type="submit"
-            disabled={loading || !pin}
-            className="w-full h-11 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:bg-[#0F766E]/40 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            disabled={busy || !pin}
+            className={`w-full h-11 rounded-lg text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+              canUseBiometric
+                ? 'bg-[#1C1917] hover:bg-[#292524] disabled:bg-[#1C1917]/40'
+                : 'bg-[#0F766E] hover:bg-[#115E59] disabled:bg-[#0F766E]/40'
+            }`}
           >
             <span>{loading ? 'กำลังตรวจสอบ...' : 'ปลดล็อกเข้าใช้งาน'}</span>
             {!loading && <ArrowRight className="w-4 h-4" strokeWidth={1.5} />}

@@ -59,3 +59,21 @@ CREATE TABLE IF NOT EXISTS schedule_executions (
   schedule_name VARCHAR(120) NOT NULL,
   executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS webauthn_credentials (
+  credential_id TEXT PRIMARY KEY,
+  public_key TEXT NOT NULL,
+  counter BIGINT NOT NULL DEFAULT 0,
+  transports TEXT NOT NULL DEFAULT '[]',
+  device_name VARCHAR(150) NOT NULL DEFAULT 'อุปกรณ์นี้',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS webauthn_challenges (
+  id UUID PRIMARY KEY,
+  challenge TEXT NOT NULL,
+  kind VARCHAR(20) NOT NULL CHECK (kind IN ('register', 'authenticate')),
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

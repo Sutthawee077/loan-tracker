@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Landmark,
   MessageSquare,
+  ScanFace,
   LogOut,
   CheckCircle2,
   AlertCircle,
@@ -24,12 +25,15 @@ import LoanDetailDrawer from './components/LoanDetailDrawer';
 import ConfirmDialog from './components/ConfirmDialog';
 import SettleLoanModal from './components/SettleLoanModal';
 import LinePreviewDrawer from './components/LinePreviewDrawer';
+import PasskeyModal from './components/PasskeyModal';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
   const [lineConfigured, setLineConfigured] = useState(false);
+  const [hasPasskey, setHasPasskey] = useState(false);
+  const [passkeyModalOpen, setPasskeyModalOpen] = useState(false);
   const [pinMessage, setPinMessage] = useState('');
 
   const [todayBangkok, setTodayBangkok] = useState('');
@@ -135,6 +139,7 @@ export default function App() {
         const cfg = await api.getAuthConfig();
         setDemoMode(Boolean(cfg.demoMode));
         setLineConfigured(Boolean(cfg.lineConfigured));
+        setHasPasskey(Boolean(cfg.hasPasskey));
 
         if (getStoredToken()) {
           const session = await api.getSession();
@@ -181,6 +186,7 @@ export default function App() {
     setLoans([]);
     setDetailLoan(null);
     setDrawerOpen(false);
+    setPasskeyModalOpen(false);
     setPinMessage('');
   }
 
@@ -365,6 +371,7 @@ export default function App() {
       <PinGate
         demoMode={demoMode}
         staticDemo={IS_STATIC_DEMO}
+        hasPasskey={hasPasskey}
         initialMessage={pinMessage}
         onAuthenticated={handleAuthenticated}
       />
@@ -413,6 +420,18 @@ export default function App() {
                     {lineLogs.length}
                   </span>
                 )}
+              </button>
+            )}
+
+            {!IS_STATIC_DEMO && (
+              <button
+                type="button"
+                onClick={() => setPasskeyModalOpen(true)}
+                className="h-9 px-3 rounded-lg border border-[#E7E5E0] bg-white hover:bg-[#FAFAF9] text-xs font-medium text-[#57534E] hover:text-[#1C1917] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                title="ตั้งค่าสแกนหน้า / ลายนิ้วมือ"
+              >
+                <ScanFace className="w-4 h-4 text-[#57534E]" strokeWidth={1.5} />
+                <span className="hidden sm:inline">สแกนหน้า</span>
               </button>
             )}
 
@@ -517,6 +536,12 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         onTriggerReminder={handleTriggerDemoReminder}
         onResetDemoData={handleResetDemoData}
+      />
+
+      <PasskeyModal
+        open={passkeyModalOpen}
+        onClose={() => setPasskeyModalOpen(false)}
+        onPasskeysChanged={setHasPasskey}
       />
 
       {/* Toast Notification */}
