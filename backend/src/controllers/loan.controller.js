@@ -15,8 +15,11 @@ async function listLoans(req, res, next) {
 async function createLoan(req, res, next) {
   try {
     const result = await loanService.createLoan(req.body);
-    // Resilient LINE notification: never discard created DB record if LINE fails
-    const lineNotification = await lineService.sendLoanCreatedNotification(result.loan);
+    // LINE push on create is opt-in only (default disabled: client wants 2 scheduled summaries only)
+    const lineNotification =
+      process.env.LINE_NOTIFY_ON_CREATE === 'true'
+        ? await lineService.sendLoanCreatedNotification(result.loan)
+        : { sent: false, skipped: true, reason: 'disabled' };
 
     return res.status(201).json({
       ...result,

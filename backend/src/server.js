@@ -22,6 +22,15 @@ function createApp() {
 
   app.use(express.json({ limit: '1mb' }));
 
+  const ensureReadyMiddleware = async (req, res, next) => {
+    try {
+      await db.ensureDbReady();
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
+
   app.get('/api/health', (req, res) => {
     res.json({
       ok: true,
@@ -32,27 +41,35 @@ function createApp() {
     });
   });
 
-  app.use('/api/auth', authRoutes);
-  app.use('/api/loans', loanRoutes);
-  app.use('/api/jobs', jobRoutes);
+  app.use('/api/auth', ensureReadyMiddleware, authRoutes);
+  app.use('/api/loans', ensureReadyMiddleware, loanRoutes);
+  app.use('/api/jobs', ensureReadyMiddleware, jobRoutes);
 
   app.use('/api', (req, res) => {
     res.status(404).json({ error: 'ไม่พบเส้นทาง API ที่ร้องขอ' });
   });
 
+  const isVercelEnv = process.env.VERCEL === '1';
   const frontendDist = path.resolve(__dirname, '../../frontend/dist');
   const indexHtml = path.join(frontendDist, 'index.html');
-  if (fs.existsSync(indexHtml)) {
+  if (!isVercelEnv && fs.existsSync(indexHtml)) {
     app.use(express.static(frontendDist));
     app.get('*', (req, res) => {
       res.sendFile(indexHtml);
     });
-  } else {
+  } else if (!isVercelEnv) {
     app.get('/', (req, res) => {
       res.json({
         message: 'Loan Tracker API is running. Build frontend or start Vite dev server.',
         mode: db.isDemoMode() ? 'demo' : 'postgres',
       });
+    });
+  }
+
+  if (!globalThis.__loanTrackerSigtermRegistered) {
+    globalThis.__loanTrackerSigtermRegistered = true;
+    process.on('SIGTERM', () => {
+      db.closePool().catch(() => {});
     });
   }
 

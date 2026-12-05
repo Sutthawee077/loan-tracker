@@ -98,7 +98,7 @@ function buildSeedLoans() {
     thanawatDue3,
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((m) => addMonthsYmd(thanawatDue3, m)),
   ];
-  const natchaDates = [addDaysYmd(today, 25)];
+  const natchaDates = [addDaysYmd(today, 1)];
   const prayutDates = [addDaysYmd(today, -70), addDaysYmd(today, -40), addDaysYmd(today, -10)];
 
   const records = [
@@ -168,7 +168,7 @@ function buildSeedLoans() {
       guarantor_name: 'วรรณา บุญมี',
       principal: 12000,
       interest: 1800,
-      loan_date: addDaysYmd(today, -5),
+      loan_date: addDaysYmd(today, -29),
       installment_count: 1,
       note: '',
       dueDates: natchaDates,
@@ -716,7 +716,7 @@ function buildLoanCreatedFlex(loan) {
   };
 }
 
-function buildReminderItemBox(item, accentColor, isOverdue) {
+function buildReminderItemBox(item, accentColor, mode = 'today') {
   const count = Number(item.installment_count || 1);
   const roundBadge = count > 1 ? `งวดที่ ${item.installment_no}/${count}` : 'จ่ายครั้งเดียว';
   const settlementNote =
@@ -725,9 +725,12 @@ function buildReminderItemBox(item, accentColor, isOverdue) {
       : item.interest_paid && !item.principal_paid
         ? ' • จ่ายดอกหมด (ค้างต้น)'
         : '';
-  const roundActionText = isOverdue
-    ? `${roundBadge} • เกิน ${item.days_overdue} วัน${settlementNote}`
-    : `${roundBadge} รอบนี้เก็บ ${formatCurrency(item.amount)}${settlementNote}`;
+  const roundActionText =
+    mode === 'overdue'
+      ? `${roundBadge} • เกิน ${item.days_overdue} วัน${settlementNote}`
+      : mode === 'tomorrow'
+        ? `${roundBadge} • ครบกำหนดพรุ่งนี้ (${formatThaiDate(item.due_date)})${settlementNote}`
+        : `${roundBadge} รอบนี้เก็บ ${formatCurrency(item.amount)}${settlementNote}`;
 
   return {
     type: 'box',
@@ -767,11 +770,26 @@ function buildReminderItemBox(item, accentColor, isOverdue) {
   };
 }
 
-function buildDailyReminderFlex({ date, overdueItems = [], dueTodayItems = [] }) {
+function buildDailyReminderFlex({
+  date,
+  round = 'morning',
+  overdueItems = [],
+  dueTodayItems = [],
+  dueTomorrowItems = [],
+}) {
   const overdueTotal = overdueItems.reduce((sum, item) => sum + Number(item.amount), 0);
   const dueTodayTotal = dueTodayItems.reduce((sum, item) => sum + Number(item.amount), 0);
-  const grandTotal = overdueTotal + dueTodayTotal;
+  const dueTomorrowTotal = dueTomorrowItems.reduce((sum, item) => sum + Number(item.amount), 0);
+  const collectNowTotal = overdueTotal + dueTodayTotal;
+  const totalCount = overdueItems.length + dueTodayItems.length + dueTomorrowItems.length;
+  const roundHeader =
+    round === 'evening'
+      ? 'สรุปแจ้งเตือนเก็บรอบเย็น (18:00 น.)'
+      : 'สรุปแจ้งเตือนเก็บรอบเช้า (08:00 น.)';
+  const roundShort = round === 'evening' ? 'เย็น' : 'เช้า';
+
   const bodyContents = [];
+  let hasSection = false;
 
   if (overdueItems.length > 0) {
     bodyContents.push({
@@ -784,27 +802,47 @@ function buildDailyReminderFlex({ date, overdueItems = [], dueTodayItems = [] })
       ],
     });
     for (const item of overdueItems) {
-      bodyContents.push(buildReminderItemBox(item, '#DC2626', true));
+      bodyContents.push(buildReminderItemBox(item, '#DC2626', 'overdue'));
     }
-  }
-
-  if (overdueItems.length > 0 && dueTodayItems.length > 0) {
-    bodyContents.push({ type: 'separator', margin: 'lg', color: '#E7E5E0' });
+    hasSection = true;
   }
 
   if (dueTodayItems.length > 0) {
+    if (hasSection) {
+      bodyContents.push({ type: 'separator', margin: 'lg', color: '#E7E5E0' });
+    }
     bodyContents.push({
       type: 'box',
       layout: 'horizontal',
-      margin: overdueItems.length > 0 ? 'lg' : 'none',
+      margin: hasSection ? 'lg' : 'none',
       contents: [
         { type: 'text', text: `ครบกำหนดวันนี้ (${dueTodayItems.length} งวด)`, size: 'sm', weight: 'bold', color: '#B45309', flex: 6 },
         { type: 'text', text: formatCurrency(dueTodayTotal), size: 'sm', weight: 'bold', color: '#B45309', align: 'end', flex: 4 },
       ],
     });
     for (const item of dueTodayItems) {
-      bodyContents.push(buildReminderItemBox(item, '#B45309', false));
+      bodyContents.push(buildReminderItemBox(item, '#B45309', 'today'));
     }
+    hasSection = true;
+  }
+
+  if (dueTomorrowItems.length > 0) {
+    if (hasSection) {
+      bodyContents.push({ type: 'separator', margin: 'lg', color: '#E7E5E0' });
+    }
+    bodyContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      margin: hasSection ? 'lg' : 'none',
+      contents: [
+        { type: 'text', text: `ครบกำหนดพรุ่งนี้ • ล่วงหน้า 1 วัน (${dueTomorrowItems.length} งวด)`, size: 'sm', weight: 'bold', color: '#0F766E', flex: 7, wrap: true },
+        { type: 'text', text: formatCurrency(dueTomorrowTotal), size: 'sm', weight: 'bold', color: '#0F766E', align: 'end', flex: 3 },
+      ],
+    });
+    for (const item of dueTomorrowItems) {
+      bodyContents.push(buildReminderItemBox(item, '#0F766E', 'tomorrow'));
+    }
+    hasSection = true;
   }
 
   bodyContents.push({ type: 'separator', margin: 'lg', color: '#E7E5E0' });
@@ -813,14 +851,26 @@ function buildDailyReminderFlex({ date, overdueItems = [], dueTodayItems = [] })
     layout: 'horizontal',
     margin: 'md',
     contents: [
-      { type: 'text', text: 'รวมยอดต้องเก็บรอบนี้ทั้งหมด', size: 'sm', weight: 'bold', color: '#1C1917', flex: 6 },
-      { type: 'text', text: formatCurrency(grandTotal), size: 'md', weight: 'bold', color: '#0F766E', align: 'end', flex: 4 },
+      { type: 'text', text: 'รวมยอดต้องเก็บวันนี้และค้าง', size: 'sm', weight: 'bold', color: '#1C1917', flex: 6 },
+      { type: 'text', text: formatCurrency(collectNowTotal), size: 'md', weight: 'bold', color: '#0F766E', align: 'end', flex: 4 },
     ],
   });
 
+  if (dueTomorrowItems.length > 0) {
+    bodyContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      margin: 'sm',
+      contents: [
+        { type: 'text', text: 'ยอดเตรียมเก็บพรุ่งนี้ (ล่วงหน้า 1 วัน)', size: 'xs', color: '#57534E', flex: 6, wrap: true },
+        { type: 'text', text: formatCurrency(dueTomorrowTotal), size: 'xs', weight: 'bold', color: '#0F766E', align: 'end', flex: 4 },
+      ],
+    });
+  }
+
   return {
     type: 'flex',
-    altText: `สรุปเก็บรอบ ${formatThaiDate(date)}: เกินกำหนด ${overdueItems.length} งวด, ครบกำหนดวันนี้ ${dueTodayItems.length} งวด (รวม ${formatCurrency(grandTotal)})`,
+    altText: `สรุปเก็บรอบ${roundShort} ${formatThaiDate(date)}: เกินกำหนด ${overdueItems.length}, วันนี้ ${dueTodayItems.length}, พรุ่งนี้ ${dueTomorrowItems.length} (เก็บวันนี้/ค้าง ${formatCurrency(collectNowTotal)})`,
     contents: {
       type: 'bubble',
       size: 'mega',
@@ -830,7 +880,7 @@ function buildDailyReminderFlex({ date, overdueItems = [], dueTodayItems = [] })
         backgroundColor: '#1C1917',
         paddingAll: '16px',
         contents: [
-          { type: 'text', text: 'สรุปแจ้งเตือนเก็บรอบประจำวัน (08:00 น.)', color: '#D6D3D1', size: 'xs', weight: 'bold' },
+          { type: 'text', text: roundHeader, color: '#D6D3D1', size: 'xs', weight: 'bold' },
           { type: 'text', text: `ประจำวันที่ ${formatThaiDate(date)}`, color: '#FFFFFF', size: 'lg', weight: 'bold', margin: 'xs' },
         ],
       },
@@ -841,7 +891,7 @@ function buildDailyReminderFlex({ date, overdueItems = [], dueTodayItems = [] })
         paddingAll: '12px',
         backgroundColor: '#F7F6F3',
         contents: [
-          { type: 'text', text: `รวมทั้งหมด ${overdueItems.length + dueTodayItems.length} งวด • Asia/Bangkok`, size: 'xxs', color: '#78716C', align: 'center' },
+          { type: 'text', text: `รวมทั้งหมด ${totalCount} งวด • Asia/Bangkok`, size: 'xxs', color: '#78716C', align: 'center' },
         ],
       },
     },
@@ -946,12 +996,6 @@ export const staticDemoApi = {
     loans.unshift(newLoan);
     writeLoansStore(loans);
 
-    const preview = appendLog('loan_created', buildLoanCreatedFlex(newLoan), {
-      kind: 'loan_created',
-      loanId: newLoan.id,
-      borrowerName: newLoan.borrower_name,
-      installmentCount: newLoan.installment_count,
-    });
     const portfolio = buildPortfolio();
 
     return {
@@ -959,7 +1003,7 @@ export const staticDemoApi = {
       summary: portfolio.summary,
       counts: portfolio.counts,
       today: portfolio.today,
-      lineNotification: { sent: false, simulated: true, preview },
+      lineNotification: { sent: false, skipped: true, reason: 'disabled' },
     };
   },
 
@@ -1272,11 +1316,14 @@ export const staticDemoApi = {
     return buildPortfolio();
   },
 
-  async triggerDemoDailyReminder() {
+  async triggerDemoDailyReminder(round = 'morning') {
+    const normalizedRound = round === 'evening' ? 'evening' : 'morning';
     const today = getTodayBangkokClient();
+    const tomorrow = addDaysYmd(today, 1);
     const loans = readLoansStore();
     const overdueItems = [];
     const dueTodayItems = [];
+    const dueTomorrowItems = [];
 
     for (const loan of loans) {
       if (loan.status === 'PAID') continue;
@@ -1301,39 +1348,65 @@ export const staticDemoApi = {
           overdueItems.push({ ...item, days_overdue: Math.max(1, diffDaysYmd(inst.due_date, today)) });
         } else if (inst.due_date === today) {
           dueTodayItems.push({ ...item, days_overdue: 0 });
+        } else if (inst.due_date === tomorrow) {
+          dueTomorrowItems.push({ ...item, days_overdue: 0 });
         }
       }
     }
 
     overdueItems.sort((a, b) => a.due_date.localeCompare(b.due_date) || b.amount - a.amount);
     dueTodayItems.sort((a, b) => b.amount - a.amount);
+    dueTomorrowItems.sort((a, b) => b.amount - a.amount);
 
-    if (overdueItems.length === 0 && dueTodayItems.length === 0) {
+    if (
+      overdueItems.length === 0 &&
+      dueTodayItems.length === 0 &&
+      dueTomorrowItems.length === 0
+    ) {
       return {
         timezone: 'Asia/Bangkok',
         date: today,
+        tomorrow,
+        round: normalizedRound,
         skipped: true,
         sent: false,
-        reason: 'ไม่มีงวดที่ครบกำหนดวันนี้หรือเกินกำหนด',
+        reason: 'ไม่มีงวดที่เกินกำหนด ครบกำหนดวันนี้ หรือครบกำหนดพรุ่งนี้',
         overdueCount: 0,
         dueTodayCount: 0,
+        dueTomorrowCount: 0,
       };
     }
 
     const preview = appendLog(
       'daily_reminder',
-      buildDailyReminderFlex({ date: today, overdueItems, dueTodayItems }),
-      { kind: 'daily_reminder', date: today, overdueCount: overdueItems.length, dueTodayCount: dueTodayItems.length }
+      buildDailyReminderFlex({
+        date: today,
+        round: normalizedRound,
+        overdueItems,
+        dueTodayItems,
+        dueTomorrowItems,
+      }),
+      {
+        kind: 'daily_reminder',
+        round: normalizedRound,
+        date: today,
+        overdueCount: overdueItems.length,
+        dueTodayCount: dueTodayItems.length,
+        dueTomorrowCount: dueTomorrowItems.length,
+      }
     );
 
     return {
       timezone: 'Asia/Bangkok',
       date: today,
+      tomorrow,
+      round: normalizedRound,
       skipped: false,
       sent: false,
       simulated: true,
       overdueCount: overdueItems.length,
       dueTodayCount: dueTodayItems.length,
+      dueTomorrowCount: dueTomorrowItems.length,
       preview,
     };
   },

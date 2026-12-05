@@ -2,6 +2,7 @@ const db = require('../config/db');
 const {
   STATUS_LABELS,
   getTodayBangkok,
+  addDaysYmd,
   isValidYmd,
   diffDaysYmd,
   computeLoanStatus,
@@ -408,10 +409,12 @@ async function removeLoan(id) {
 
 async function getDailyReminderCandidates() {
   const today = getTodayBangkok();
-  const rows = await db.findInstallmentsForDailyReminder(today);
+  const tomorrow = addDaysYmd(today, 1);
+  const rows = await db.findInstallmentsForDailyReminder(today, { includeTomorrow: true });
 
   const overdueItems = [];
   const dueTodayItems = [];
+  const dueTomorrowItems = [];
 
   for (const item of rows) {
     if (item.due_date < today) {
@@ -424,13 +427,20 @@ async function getDailyReminderCandidates() {
         ...item,
         days_overdue: 0,
       });
+    } else if (item.due_date === tomorrow) {
+      dueTomorrowItems.push({
+        ...item,
+        days_overdue: 0,
+      });
     }
   }
 
   return {
     date: today,
+    tomorrow,
     overdueItems,
     dueTodayItems,
+    dueTomorrowItems,
   };
 }
 

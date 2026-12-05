@@ -5,8 +5,8 @@
 ## โหมดทดลองใช้งาน (Demo Mode)
 
 เมื่อตั้งค่า `DEMO_MODE=true` ใน `.env` ระบบจะทำงานได้ทันทีโดยไม่ต้องติดตั้ง PostgreSQL หรือเชื่อมต่อ LINE OA จริง:
-- ข้อมูลจำลองถูกบันทึกไว้ที่ `backend/data/demo-loans.json` (สร้างอัตโนมัติ 7 รายการที่มีสถานะครบทั้ง `เกินกำหนด`, `ครบกำหนดวันนี้`, `รอชำระ`, `ปิดยอดแล้ว`)
-- มีหน้าต่าง **ดูตัวอย่าง LINE OA** ในแอปเพื่อแสดง Flex Message ที่ระบบสร้างขึ้นจริง และจำลองการส่งแจ้งเตือนรอบ `08:00 น.`
+- ข้อมูลจำลองถูกบันทึกไว้ที่ `backend/data/demo-loans.json` (สร้างอัตโนมัติ 7 รายการที่มีสถานะครบทั้ง `เกินกำหนด`, `ครบกำหนดวันนี้`, `ล่วงหน้า 1 วัน`, `รอชำระ`, `ปิดยอดแล้ว`)
+- มีหน้าต่าง **ดูตัวอย่าง LINE OA** ในแอปเพื่อแสดง Flex Message ที่ระบบสร้างขึ้นจริง และจำลองการส่งแจ้งเตือนรอบเช้า `08:00 น.` และรอบเย็น `18:00 น.`
 
 ### การรันโปรเจกต์
 
@@ -27,18 +27,29 @@
    npm run dev:frontend
    ```
 
-## การเชื่อมต่อ PostgreSQL และ LINE OA จริง
+## การขึ้น Production บน Vercel + Neon Postgres + LINE OA
 
-1. สร้างฐานข้อมูล PostgreSQL (เช่น Neon, Railway หรือ Docker Postgres) แล้วรันสคริปต์สร้างตารางใน `backend/sql/schema.sql`
-2. แก้ไข `.env`:
-   - ตั้ง `DEMO_MODE=false`
-   - ใส่ `DATABASE_URL=postgresql://...`
-   - ใส่ `LINE_CHANNEL_ACCESS_TOKEN` และ `LINE_TARGET_ID` (`userId` หรือ `groupId`)
-   - เปลี่ยน `APP_PIN`, `JWT_SECRET`, `CRON_SECRET` เป็นค่าจริงสำหรับใช้งาน
-3. ตั้งค่า Cron ภายนอก (เช่น cron-job.org, GitHub Actions หรือ Railway Cron) ให้ยิงคำขอเวลา `08:00` น. (`Asia/Bangkok`):
-   - **Method:** `POST`
-   - **URL:** `https://<your-domain>/api/jobs/daily-reminder`
-   - **Header:** `x-cron-secret: <ค่า CRON_SECRET ใน .env>`
+1. **เชื่อมต่อ Vercel + Neon Postgres**
+   - Import repository นี้ใน Vercel Dashboard (ระบบจะอ่านค่า build และ Vercel Schedules จาก `vercel.json` ให้อัตโนมัติ)
+   - ในหน้า Vercel Project ไปที่ **Storage / Integrations** แล้วเพิ่ม **Neon** (Vercel จะสร้าง `DATABASE_URL` / `POSTGRES_URL` ให้โดยอัตโนมัติ และตารางใน `backend/sql/schema.sql` จะถูกสร้างให้เองเมื่อเริ่มทำงาน)
+2. **ตั้งค่า LINE OA (แจ้งเตือนแชทส่วนตัว 2 รอบต่อวัน + ล่วงหน้า 1 วัน)**
+   - สร้าง LINE Official Account และเปิด **Messaging API**
+   - ใน **LINE Developers Console**:
+     - แท็บ **Basic settings**: คัดลอกค่า **Your user ID** (ขึ้นต้นด้วย `U...`) เพื่อใช้เป็น `LINE_TARGET_ID` (ใช้ส่งเข้าแชทส่วนตัวเจ้าของได้ทันที)
+     - แท็บ **Messaging API**: กด Issue **Channel access token (long-lived)** เพื่อใช้เป็น `LINE_CHANNEL_ACCESS_TOKEN`
+     - แนะนำให้ปิด Auto-reply message ใน LINE OA Manager
+   - ระบบตั้งเวลาด้วย **Vercel Schedules** (`vercel.json`) ยิงแจ้งเตือนเข้าแชทส่วนตัวอัตโนมัติวันละ 2 รอบตามเวลาไทย (`Asia/Bangkok`):
+     - `08:00 น.` (`morning-reminder`) และ `18:00 น.` (`evening-reminder`)
+     - รวม 3 หมวดในข้อความเดียว: **เกินกำหนด + ครบกำหนดวันนี้ + ครบกำหนดพรุ่งนี้ (ล่วงหน้า 1 วัน)**
+     - *หมายเหตุ: แผนฟรี (Vercel Hobby) มี jitter ±ไม่เกิน 15 นาที (ส่งช่วง 08:00–08:15 น. และ 18:00–18:15 น.)*
+3. **ตั้ง Environment Variables บน Vercel (Production)**
+   - `NODE_ENV=production`
+   - `DEMO_MODE=false`
+   - `APP_PIN=<รหัส PIN จริง>` (มีระบบจำกัดการเดารหัสผิดเกิน 8 ครั้งใน 15 นาที)
+   - `JWT_SECRET=<สตริงสุ่ม 32+ ตัวอักษร>`
+   - `LINE_CHANNEL_ACCESS_TOKEN=<Token จาก LINE Developers>`
+   - `LINE_TARGET_ID=<Your user ID จาก Basic settings>`
+   - `LINE_NOTIFY_ON_CREATE=false` (ค่าเริ่มต้นคือปิดการส่งตอนเพิ่มรายการ เพื่อให้แจ้งเตือนเฉพาะสรุปรอบ 08:00 / 18:00 น.)
 
 ## การเปิด Static Demo บน GitHub Pages
 

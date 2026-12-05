@@ -53,3 +53,9 @@ CREATE TABLE IF NOT EXISTS loan_installments (
 CREATE INDEX IF NOT EXISTS idx_loans_status_due_date ON loans (status, due_date);
 CREATE INDEX IF NOT EXISTS idx_loan_installments_loan_id ON loan_installments (loan_id, installment_no);
 CREATE INDEX IF NOT EXISTS idx_loan_installments_status_due_date ON loan_installments (status, due_date);
+
+CREATE TABLE IF NOT EXISTS schedule_executions (
+  execution_id VARCHAR(120) PRIMARY KEY,
+  schedule_name VARCHAR(120) NOT NULL,
+  executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

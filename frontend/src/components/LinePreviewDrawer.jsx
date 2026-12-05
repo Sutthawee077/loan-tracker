@@ -83,7 +83,11 @@ function FlexBubbleCard({ log }) {
     <div className="space-y-2">
       <div className="flex items-center justify-between text-[11px] text-white/95 px-1">
         <span className="font-medium">
-          {log.kind === 'daily_reminder' ? 'สรุปแจ้งเตือนประจำวัน (08:00 น.)' : 'แจ้งเตือนรายการกู้ใหม่'}
+          {log.kind === 'daily_reminder'
+            ? log.meta?.round === 'evening'
+              ? 'สรุปแจ้งเตือนรอบเย็น (18:00 น.)'
+              : 'สรุปแจ้งเตือนรอบเช้า (08:00 น.)'
+            : 'แจ้งเตือนรายการกู้ใหม่'}
         </span>
         <span className="opacity-90">{log.createdAtBangkok}</span>
       </div>
@@ -184,12 +188,22 @@ export default function LinePreviewDrawer({
           <div className="px-5 py-3 bg-[#FAFAF9] border-b border-[#E7E5E0] flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onTriggerReminder}
+              onClick={() => onTriggerReminder('morning')}
               disabled={triggering}
               className="h-9 px-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
             >
               <BellRing className="w-4 h-4" strokeWidth={1.5} />
-              <span>{triggering ? 'กำลังจำลอง...' : 'จำลองแจ้งเตือน 08:00 น.'}</span>
+              <span>{triggering ? 'กำลังจำลอง...' : 'รอบเช้า 08:00 น.'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onTriggerReminder('evening')}
+              disabled={triggering}
+              className="h-9 px-3 rounded-lg border border-[#0F766E]/35 bg-white hover:bg-[#0F766E] hover:text-white hover:border-[#0F766E] disabled:opacity-50 text-[#0F766E] text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <BellRing className="w-4 h-4" strokeWidth={1.5} />
+              <span>รอบเย็น 18:00 น.</span>
             </button>
 
             <button
@@ -214,7 +228,7 @@ export default function LinePreviewDrawer({
                 ยังไม่มีประวัติการสร้างข้อความแจ้งเตือน
               </p>
               <p className="text-xs text-[#57534E] leading-relaxed">
-                ลองกดปุ่ม "จำลองแจ้งเตือน 08:00 น." ด้านบน หรือเพิ่มคนกู้รายใหม่เพื่อดู Flex Message ที่ระบบสร้างให้
+                ลองกดปุ่ม "รอบเช้า 08:00 น." หรือ "รอบเย็น 18:00 น." ด้านบน เพื่อดู Flex Message สรุปยอดเกินกำหนด ครบกำหนดวันนี้ และล่วงหน้า 1 วัน
               </p>
             </div>
           ) : (

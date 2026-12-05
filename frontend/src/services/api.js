@@ -121,9 +121,10 @@ const serverApi = {
       method: 'POST',
     });
   },
-  triggerDemoDailyReminder() {
+  triggerDemoDailyReminder(round = 'morning') {
     return request('/api/jobs/demo-daily-reminder', {
       method: 'POST',
+      body: { round },
     });
   },
   getDemoLineLogs() {

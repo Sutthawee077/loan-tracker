@@ -207,11 +207,11 @@ export default function App() {
         const created = await api.createLoan(payload);
         const lineMsg = created.lineNotification?.sent
           ? ' และส่งแจ้งเตือน LINE OA แล้ว'
-          : demoMode
+          : created.lineNotification?.simulated
             ? ' พร้อมจำลอง Flex Message ใน LINE Preview'
             : '';
         showToast(`เพิ่มรายการ ${payload.borrower_name} เรียบร้อย${lineMsg}`);
-        if (demoMode) {
+        if (demoMode && created.lineNotification?.preview) {
           fetchLineLogs();
         }
       }
@@ -315,16 +315,17 @@ export default function App() {
     }
   }
 
-  async function handleTriggerDemoReminder() {
+  async function handleTriggerDemoReminder(round = 'morning') {
     setTriggeringReminder(true);
     try {
-      const result = await api.triggerDemoDailyReminder();
+      const result = await api.triggerDemoDailyReminder(round);
       await fetchLineLogs();
+      const roundLabel = round === 'evening' ? 'รอบเย็น 18:00 น.' : 'รอบเช้า 08:00 น.';
       if (result.skipped) {
-        showToast('ไม่มีรายการครบกำหนดหรือเกินกำหนด จึงข้ามการส่งแจ้งเตือน');
+        showToast('ไม่มีรายการเกินกำหนด ครบกำหนดวันนี้ หรือครบกำหนดพรุ่งนี้');
       } else {
         showToast(
-          `สร้างข้อความสรุป 08:00 น. แล้ว (เกินกำหนด ${result.overdueCount} | วันนี้ ${result.dueTodayCount})`
+          `สร้างข้อความสรุป${roundLabel}แล้ว (เกินกำหนด ${result.overdueCount} | วันนี้ ${result.dueTodayCount} | พรุ่งนี้ ${result.dueTomorrowCount ?? 0})`
         );
       }
     } catch (err) {

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm install && npm run install:all",
+  "buildCommand": "npm run build:frontend",
+  "outputDirectory": "frontend/dist",
+  "functions": {
+    "api/schedules/morning-reminder.mjs": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
+    "api/schedules/evening-reminder.mjs": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "morning-reminder": {
+      "schedule": "0 8 * * *",
+      "timezone": "Asia/Bangkok",
+      "function": "api/schedules/morning-reminder"
+    },
+    "evening-reminder": {
+      "schedule": "0 18 * * *",
+      "timezone": "Asia/Bangkok",
+      "function": "api/schedules/evening-reminder"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/((?!schedules/).*)", "destination": "/api/index" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}

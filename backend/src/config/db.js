@@ -23,9 +23,15 @@ const DEMO_DATA_PATH = path.resolve(__dirname, '../../data/demo-loans.json');
 const DEMO_STORE_VERSION = 3;
 
 let pool = null;
+let initDbPromise = null;
+const demoClaimedExecutions = new Set();
+
+function getDatabaseUrl() {
+  return (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+}
 
 function isPostgresMode() {
-  const dbUrl = (process.env.DATABASE_URL || '').trim();
+  const dbUrl = getDatabaseUrl();
   return Boolean(dbUrl) && process.env.DEMO_MODE !== 'true';
 }
 
@@ -44,13 +50,25 @@ function shouldUseSsl(connectionString) {
 
 function getPool() {
   if (!pool) {
-    const connectionString = (process.env.DATABASE_URL || '').trim();
+    const connectionString = getDatabaseUrl();
     pool = new Pool({
       connectionString,
       ssl: shouldUseSsl(connectionString) ? { rejectUnauthorized: false } : false,
+      max: Number(process.env.PG_POOL_MAX || 5),
+      idleTimeoutMillis: 20000,
+      connectionTimeoutMillis: 10000,
     });
   }
   return pool;
+}
+
+async function closePool() {
+  if (pool) {
+    const closing = pool;
+    pool = null;
+    initDbPromise = null;
+    await closing.end().catch(() => {});
+  }
 }
 
 function makeFixedSchedule({ totalAmount, installmentCount, dueDates, paidThrough = 0, nowIso }) {
@@ -108,8 +126,8 @@ function buildDemoSeedLoans() {
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((m) => addMonthsYmd(thanawatDue3, m)),
   ];
 
-  // 6. ณัฐชา บุญมี (1 งวด: อีก 25 วัน)
-  const natchaDates = [addDaysYmd(today, 25)];
+  // 6. ณัฐชา บุญมี (1 งวด: ครบกำหนดพรุ่งนี้ — แจ้งเตือนล่วงหน้า 1 วัน)
+  const natchaDates = [addDaysYmd(today, 1)];
 
   // 7. ประยุทธ ชัยชนะ (3 งวด: ปิดครบทุกงวดแล้ว)
   const prayutDates = [addDaysYmd(today, -70), addDaysYmd(today, -40), addDaysYmd(today, -10)];
@@ -181,7 +199,7 @@ function buildDemoSeedLoans() {
       guarantor_name: 'วรรณา บุญมี',
       principal: 12000,
       interest: 1800,
-      loan_date: addDaysYmd(today, -5),
+      loan_date: addDaysYmd(today, -29),
       installment_count: 1,
       note: '',
       dueDates: natchaDates,
@@ -314,6 +332,39 @@ async function initDb() {
     return;
   }
   readDemoStore();
+}
+
+async function ensureDbReady() {
+  if (!initDbPromise) {
+    initDbPromise = initDb().catch((err) => {
+      initDbPromise = null;
+      throw err;
+    });
+  }
+  return initDbPromise;
+}
+
+async function claimScheduleExecution(executionId, scheduleName = 'daily-reminder') {
+  if (!executionId) {
+    return true;
+  }
+  if (isPostgresMode()) {
+    await ensureDbReady();
+    const { rows } = await getPool().query(
+      `INSERT INTO schedule_executions (execution_id, schedule_name)
+       VALUES ($1, $2)
+       ON CONFLICT (execution_id) DO NOTHING
+       RETURNING execution_id`,
+      [String(executionId), String(scheduleName)]
+    );
+    return rows.length > 0;
+  }
+  const key = `${scheduleName}:${executionId}`;
+  if (demoClaimedExecutions.has(key)) {
+    return false;
+  }
+  demoClaimedExecutions.add(key);
+  return true;
 }
 
 function normalizeInstallment(inst) {
@@ -1236,7 +1287,12 @@ async function deleteLoan(id) {
   return true;
 }
 
-async function findInstallmentsForDailyReminder(todayYmd = getTodayBangkok()) {
+async function findInstallmentsForDailyReminder(
+  todayYmd = getTodayBangkok(),
+  { includeTomorrow = true } = {}
+) {
+  const cutoffYmd = includeTomorrow ? addDaysYmd(todayYmd, 1) : todayYmd;
+
   if (isPostgresMode()) {
     const { rows } = await getPool().query(
       `SELECT l.id AS loan_id, l.borrower_name, l.phone, l.guarantor_name,
@@ -1247,7 +1303,7 @@ async function findInstallmentsForDailyReminder(todayYmd = getTodayBangkok()) {
        JOIN loans l ON l.id = li.loan_id
        WHERE l.status <> 'PAID' AND li.status <> 'PAID' AND li.due_date <= $1
        ORDER BY li.due_date ASC, li.amount DESC, li.installment_no ASC`,
-      [todayYmd]
+      [cutoffYmd]
     );
     return rows.map((row) => ({
       loan_id: row.loan_id,
@@ -1271,7 +1327,7 @@ async function findInstallmentsForDailyReminder(todayYmd = getTodayBangkok()) {
   for (const loan of loans) {
     if (loan.status === 'PAID') continue;
     for (const inst of loan.installments) {
-      if (inst.status !== 'PAID' && inst.due_date <= todayYmd) {
+      if (inst.status !== 'PAID' && inst.due_date <= cutoffYmd) {
         items.push({
           loan_id: loan.id,
           borrower_name: loan.borrower_name,
@@ -1304,6 +1360,9 @@ function resetDemoLoans() {
 
 module.exports = {
   initDb,
+  ensureDbReady,
+  closePool,
+  claimScheduleExecution,
   isDemoMode,
   isPostgresMode,
   findAllLoans,

@@ -170,7 +170,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
             <p className="text-xs text-[#78716C] mt-0.5">
               {isEditing
                 ? 'ปรับปรุงข้อมูลและคำนวณตารางงวดใหม่อัตโนมัติ'
-                : 'เมื่อบันทึกแล้วระบบจะแบ่งงวดและแจ้งเตือนเข้า LINE OA ทันที'}
+                : 'ระบบจะแบ่งตารางงวดและรวมเข้าแจ้งเตือน LINE รอบ 08:00 / 18:00 น. อัตโนมัติ'}
             </p>
           </div>
           <button
