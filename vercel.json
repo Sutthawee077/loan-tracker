@@ -4,10 +4,15 @@
   "buildCommand": "npm run build:frontend",
   "outputDirectory": "frontend/dist",
   "functions": {
+    "api/index.js": {
+      "includeFiles": "backend/sql/**"
+    },
     "api/schedules/morning-reminder.mjs": {
+      "includeFiles": "backend/sql/**",
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     },
     "api/schedules/evening-reminder.mjs": {
+      "includeFiles": "backend/sql/**",
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     }
   },

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { formatThaiDate, getNowBangkokFormatted } = require('../utils/date');
 
 const LINE_PUSH_ENDPOINT = 'https://api.line.me/v2/bot/message/push';
+const LINE_REPLY_ENDPOINT = 'https://api.line.me/v2/bot/message/reply';
 const MAX_LOGS = 25;
 const lineLogs = [];
 
@@ -649,6 +650,55 @@ async function sendDailyReminderNotification({
   };
 }
 
+function verifyLineSignature(rawBody, signatureHeader, channelSecret) {
+  if (!channelSecret || !signatureHeader || !rawBody) {
+    return false;
+  }
+  const bodyBuffer = Buffer.isBuffer(rawBody)
+    ? rawBody
+    : Buffer.from(String(rawBody), 'utf8');
+  const expected = crypto
+    .createHmac('sha256', String(channelSecret).trim())
+    .update(bodyBuffer)
+    .digest('base64');
+  const bufA = Buffer.from(expected, 'utf8');
+  const bufB = Buffer.from(String(signatureHeader).trim(), 'utf8');
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function replyLineText(replyToken, text) {
+  const token = (process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
+  if (!token || !replyToken) {
+    return { sent: false, skipped: true };
+  }
+  try {
+    const response = await fetch(LINE_REPLY_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        replyToken,
+        messages: [{ type: 'text', text: String(text) }],
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      const errorBody = await response.text();
+      console.error(`[LINE Reply Error] HTTP ${response.status}: ${errorBody}`);
+      return { sent: false, status: response.status };
+    }
+    return { sent: true };
+  } catch (err) {
+    console.error('[LINE Reply Exception]', err);
+    return { sent: false, error: err.message };
+  }
+}
+
 module.exports = {
   isLineConfigured,
   getLineLogs,
@@ -657,4 +707,6 @@ module.exports = {
   buildDailyReminderFlexMessage,
   sendLoanCreatedNotification,
   sendDailyReminderNotification,
+  verifyLineSignature,
+  replyLineText,
 };

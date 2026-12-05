@@ -35,7 +35,7 @@
 2. **ตั้งค่า LINE OA (แจ้งเตือนแชทส่วนตัว 2 รอบต่อวัน + ล่วงหน้า 1 วัน)**
    - สร้าง LINE Official Account และเปิด **Messaging API**
    - ใน **LINE Developers Console**:
-     - แท็บ **Basic settings**: คัดลอกค่า **Your user ID** (ขึ้นต้นด้วย `U...`) เพื่อใช้เป็น `LINE_TARGET_ID` (ใช้ส่งเข้าแชทส่วนตัวเจ้าของได้ทันที)
+     - แท็บ **Basic settings**: คัดลอกค่า **Your user ID** (ขึ้นต้นด้วย `U...`) เพื่อใช้เป็น `LINE_TARGET_ID` *(หรือหากสร้างด้วย Gmail ใหม่และยังไม่เห็น user ID ของ LINE ส่วนตัว ให้ตั้งค่า `LINE_WEBHOOK_ID_HELPER=true` + `LINE_CHANNEL_SECRET` ชั่วคราว แล้วใส่ Webhook URL เป็น `https://<domain>/api/jobs/line-webhook` จากนั้นแอดเพื่อนแล้วพิมพ์ `id` บอทจะตอบ `LINE_TARGET_ID` ให้ทันที และปิดกลับเป็น `false` หลังได้ ID แล้ว)*
      - แท็บ **Messaging API**: กด Issue **Channel access token (long-lived)** เพื่อใช้เป็น `LINE_CHANNEL_ACCESS_TOKEN`
      - แนะนำให้ปิด Auto-reply message ใน LINE OA Manager
    - ระบบตั้งเวลาด้วย **Vercel Schedules** (`vercel.json`) ยิงแจ้งเตือนเข้าแชทส่วนตัวอัตโนมัติวันละ 2 รอบตามเวลาไทย (`Asia/Bangkok`):

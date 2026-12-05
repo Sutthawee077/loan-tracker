@@ -50,9 +50,51 @@ function listDemoLineLogs(req, res) {
   });
 }
 
+async function handleLineWebhook(req, res, next) {
+  try {
+    const channelSecret = (process.env.LINE_CHANNEL_SECRET || '').trim();
+    if (channelSecret) {
+      const sig = req.headers['x-line-signature'];
+      const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+      if (!lineService.verifyLineSignature(rawBody, sig, channelSecret)) {
+        return res.status(401).json({ error: 'Invalid LINE signature' });
+      }
+    }
+
+    if (process.env.LINE_WEBHOOK_ID_HELPER !== 'true') {
+      return res.json({ ok: true, helper: 'disabled' });
+    }
+
+    const events = Array.isArray(req.body?.events) ? req.body.events : [];
+    for (const event of events) {
+      if (
+        event &&
+        event.type === 'message' &&
+        event.message?.type === 'text' &&
+        typeof event.message.text === 'string' &&
+        event.message.text.trim().toLowerCase() === 'id'
+      ) {
+        const targetId =
+          event.source?.groupId || event.source?.roomId || event.source?.userId;
+        if (targetId && event.replyToken) {
+          await lineService.replyLineText(
+            event.replyToken,
+            `LINE_TARGET_ID ของคุณคือ:\n${targetId}`
+          );
+        }
+      }
+    }
+
+    return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   executeDailyReminder,
   triggerDailyReminder,
   triggerDemoDailyReminder,
   listDemoLineLogs,
+  handleLineWebhook,
 };
