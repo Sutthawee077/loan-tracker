@@ -14,7 +14,7 @@ import {
   clearStoredToken,
   setUnauthorizedHandler,
 } from './services/api';
-import { formatThaiDate } from './utils/format';
+import { formatCurrency, formatThaiDate } from './utils/format';
 import PinGate from './components/PinGate';
 import SummaryCards from './components/SummaryCards';
 import SearchFilterBar from './components/SearchFilterBar';
@@ -22,6 +22,7 @@ import LoanTable from './components/LoanTable';
 import LoanModal from './components/LoanModal';
 import LoanDetailDrawer from './components/LoanDetailDrawer';
 import ConfirmDialog from './components/ConfirmDialog';
+import SettleLoanModal from './components/SettleLoanModal';
 import LinePreviewDrawer from './components/LinePreviewDrawer';
 
 export default function App() {
@@ -66,6 +67,11 @@ export default function App() {
   const [confirmState, setConfirmState] = useState({
     open: false,
     type: null,
+    loan: null,
+    loading: false,
+  });
+  const [settleState, setSettleState] = useState({
+    open: false,
     loan: null,
     loading: false,
   });
@@ -217,9 +223,8 @@ export default function App() {
   }
 
   function handleAskMarkPaid(loan) {
-    setConfirmState({
+    setSettleState({
       open: true,
-      type: 'pay',
       loan,
       loading: false,
     });
@@ -234,19 +239,42 @@ export default function App() {
     });
   }
 
+  async function handleConfirmSettle(paymentType) {
+    const { loan } = settleState;
+    if (!loan) return;
+
+    setSettleState((prev) => ({ ...prev, loading: true }));
+    try {
+      const res = await api.markLoanPaid(loan.id, paymentType);
+      if (detailLoan && detailLoan.id === loan.id) {
+        setDetailLoan(res.loan);
+      }
+      if (res.loan?.status === 'PAID') {
+        showToast(`ปิดยอดรายการ ${loan.borrower_name} (จ่ายทั้งคู่เรียบร้อย) แล้ว`);
+      } else if (paymentType === 'PRINCIPAL') {
+        showToast(
+          `บันทึกจ่ายต้นหมดของ ${loan.borrower_name} แล้ว (คงค้างดอกเบี้ย ${formatCurrency(res.loan.remaining_interest)})`
+        );
+      } else if (paymentType === 'INTEREST') {
+        showToast(
+          `บันทึกจ่ายดอกเบี้ยหมดของ ${loan.borrower_name} แล้ว (คงค้างเงินต้น ${formatCurrency(res.loan.remaining_principal)})`
+        );
+      }
+      setSettleState({ open: false, loan: null, loading: false });
+      await fetchLoans(search, statusFilter);
+    } catch (err) {
+      showToast(err.message || 'ไม่สามารถบันทึกการปิดยอดได้', 'error');
+      setSettleState((prev) => ({ ...prev, loading: false }));
+    }
+  }
+
   async function handleConfirmAction() {
     const { type, loan } = confirmState;
     if (!loan) return;
 
     setConfirmState((prev) => ({ ...prev, loading: true }));
     try {
-      if (type === 'pay') {
-        const res = await api.markLoanPaid(loan.id);
-        if (detailLoan && detailLoan.id === loan.id) {
-          setDetailLoan(res.loan);
-        }
-        showToast(`ปิดยอดรายการ ${loan.borrower_name} เรียบร้อยแล้ว`);
-      } else if (type === 'delete') {
+      if (type === 'delete') {
         await api.deleteLoan(loan.id);
         if (detailLoan && detailLoan.id === loan.id) {
           setDetailLoan(null);
@@ -449,7 +477,7 @@ export default function App() {
         open={Boolean(detailLoan)}
         loan={detailLoan}
         togglingNo={togglingInstallmentNo}
-        disableEscape={modalOpen || confirmState.open}
+        disableEscape={modalOpen || confirmState.open || settleState.open}
         onClose={() => setDetailLoan(null)}
         onToggleInstallment={handleToggleInstallment}
         onEdit={handleOpenEditModal}
@@ -457,20 +485,20 @@ export default function App() {
         onDelete={handleAskDelete}
       />
 
+      <SettleLoanModal
+        open={settleState.open}
+        loan={settleState.loan}
+        loading={settleState.loading}
+        onConfirm={handleConfirmSettle}
+        onCancel={() => setSettleState({ open: false, loan: null, loading: false })}
+      />
+
       <ConfirmDialog
         open={confirmState.open}
-        title={
-          confirmState.type === 'delete'
-            ? 'ยืนยันการลบรายการเงินกู้'
-            : 'ยืนยันการปิดยอดเงินกู้'
-        }
-        message={
-          confirmState.type === 'delete'
-            ? `ต้องการลบข้อมูลของ "${confirmState.loan?.borrower_name}" ออกจากระบบถาวรหรือไม่`
-            : `ยืนยันว่า "${confirmState.loan?.borrower_name}" ชำระยอดครบถ้วนและต้องการเปลี่ยนสถานะเป็น "ปิดยอดแล้ว" หรือไม่`
-        }
-        confirmLabel={confirmState.type === 'delete' ? 'ยืนยันการลบ' : 'ยืนยันปิดยอด'}
-        tone={confirmState.type === 'delete' ? 'danger' : 'primary'}
+        title="ยืนยันการลบรายการเงินกู้"
+        message={`ต้องการลบข้อมูลของ "${confirmState.loan?.borrower_name}" ออกจากระบบถาวรหรือไม่`}
+        confirmLabel="ยืนยันการลบ"
+        tone="danger"
         loading={confirmState.loading}
         onConfirm={handleConfirmAction}
         onCancel={() =>

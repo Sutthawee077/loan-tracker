@@ -178,23 +178,64 @@ export default function LoanDetailDrawer({
             <div className="grid grid-cols-3 gap-3 pb-4 border-b border-[#E7E5E0]">
               <div>
                 <span className="block text-xs text-[#78716C]">เงินต้น</span>
-                <span className="mt-1 block text-sm font-medium font-figure text-[#1C1917]">
+                <span
+                  className={`mt-1 block text-sm font-medium font-figure ${
+                    loan.principal_paid && loan.status !== 'PAID'
+                      ? 'line-through text-[#A8A29E]'
+                      : 'text-[#1C1917]'
+                  }`}
+                >
                   {formatCurrency(loan.principal)}
                 </span>
+                {loan.principal_paid ? (
+                  <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 text-[11px] font-medium text-[#0F766E]">
+                    จ่ายต้นหมดแล้ว
+                  </span>
+                ) : (
+                  loan.paid_amount > 0 &&
+                  loan.status !== 'PAID' && (
+                    <span className="mt-0.5 block text-[11px] font-figure text-[#78716C]">
+                      เหลือ {formatCurrency(loan.remaining_principal)}
+                    </span>
+                  )
+                )}
               </div>
               <div>
                 <span className="block text-xs text-[#78716C]">
                   ดอกเบี้ย{interestPct !== null ? ` (${interestPct.toFixed(1)}%)` : ''}
                 </span>
-                <span className="mt-1 block text-sm font-medium font-figure text-[#57534E]">
+                <span
+                  className={`mt-1 block text-sm font-medium font-figure ${
+                    loan.interest_paid && loan.status !== 'PAID'
+                      ? 'line-through text-[#A8A29E]'
+                      : 'text-[#57534E]'
+                  }`}
+                >
                   {formatCurrency(loan.interest)}
                 </span>
+                {loan.interest_paid ? (
+                  <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 text-[11px] font-medium text-[#0F766E]">
+                    จ่ายดอกเบี้ยหมดแล้ว
+                  </span>
+                ) : (
+                  loan.paid_amount > 0 &&
+                  loan.status !== 'PAID' && (
+                    <span className="mt-0.5 block text-[11px] font-figure text-[#78716C]">
+                      เหลือ {formatCurrency(loan.remaining_interest)}
+                    </span>
+                  )
+                )}
               </div>
               <div className="text-right">
                 <span className="block text-xs text-[#78716C]">ยอดรวมทั้งสัญญา</span>
                 <span className="mt-1 block text-sm font-semibold font-figure text-[#0F766E]">
                   {formatCurrency(loan.total_amount)}
                 </span>
+                {loan.status === 'PAID' && (
+                  <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-stone-200/75 text-[11px] font-medium text-[#57534E]">
+                    จ่ายทั้งคู่เรียบร้อย
+                  </span>
+                )}
               </div>
             </div>
 
@@ -394,7 +435,7 @@ export default function LoanDetailDrawer({
                 onClick={() => onMarkPaid(loan)}
                 className="h-9 px-3 rounded-lg border border-[#0F766E]/35 bg-white hover:bg-[#0F766E] hover:text-white hover:border-[#0F766E] text-xs font-medium text-[#0F766E] transition-colors cursor-pointer"
               >
-                ปิดยอดทั้งหมด
+                ปิดยอด
               </button>
             )}
             <button

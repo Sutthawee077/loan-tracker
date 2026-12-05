@@ -225,6 +225,10 @@ function buildDemoSeedLoans() {
       due_date: nextUnpaid ? nextUnpaid.due_date : installments[installments.length - 1].due_date,
       installment_count: item.installment_count,
       note: item.note || '',
+      principal_paid: allPaid,
+      interest_paid: allPaid,
+      principal_paid_at: allPaid ? nowIso : null,
+      interest_paid_at: allPaid ? nowIso : null,
       status: allPaid ? 'PAID' : 'PENDING',
       installments,
       created_at: nowIso,
@@ -275,6 +279,14 @@ async function initDb() {
     const schemaPath = path.resolve(__dirname, '../../sql/schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
     await getPool().query(schemaSql);
+    await getPool().query(
+      `UPDATE loans
+       SET principal_paid = TRUE,
+           interest_paid = TRUE,
+           principal_paid_at = COALESCE(principal_paid_at, updated_at),
+           interest_paid_at = COALESCE(interest_paid_at, updated_at)
+       WHERE status = 'PAID' AND (principal_paid = FALSE OR interest_paid = FALSE)`
+    );
 
     // Backfill legacy loans that do not yet have installment rows
     const { rows: legacyLoans } = await getPool().query(
@@ -348,6 +360,14 @@ function normalizeRow(row, installmentsInput) {
     ? nextUnpaid.due_date
     : installments[installments.length - 1].due_date;
   const effectiveStatus = nextUnpaid ? 'PENDING' : 'PAID';
+  const principalPaid = effectiveStatus === 'PAID' ? true : Boolean(row.principal_paid);
+  const interestPaid = effectiveStatus === 'PAID' ? true : Boolean(row.interest_paid);
+  const principalPaidAt = principalPaid
+    ? row.principal_paid_at || (effectiveStatus === 'PAID' ? row.updated_at || null : null)
+    : null;
+  const interestPaidAt = interestPaid
+    ? row.interest_paid_at || (effectiveStatus === 'PAID' ? row.updated_at || null : null)
+    : null;
 
   return {
     id: row.id,
@@ -361,11 +381,242 @@ function normalizeRow(row, installmentsInput) {
     due_date: effectiveDueDate,
     installment_count: Number(row.installment_count || installments.length),
     note: typeof row.note === 'string' ? row.note : '',
+    principal_paid: principalPaid,
+    interest_paid: interestPaid,
+    principal_paid_at: principalPaidAt,
+    interest_paid_at: interestPaidAt,
     status: effectiveStatus,
     installments,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
+}
+
+function computeRemainingSplit(loan) {
+  const principal = Number(loan.principal || 0);
+  const interest = Number(loan.interest || 0);
+  const totalAmount = Number(loan.total_amount ?? principal + interest);
+  const unpaidInstallments = (loan.installments || []).filter((inst) => inst.status !== 'PAID');
+  const unpaidSum = Number(
+    unpaidInstallments.reduce((sum, inst) => sum + Number(inst.amount || 0), 0).toFixed(2)
+  );
+  const remainingAmount =
+    loan.status === 'PAID' || (loan.principal_paid && loan.interest_paid)
+      ? 0
+      : Number(Math.max(0, Math.min(totalAmount, unpaidSum)).toFixed(2));
+
+  if (remainingAmount <= 0) {
+    return {
+      remainingAmount: 0,
+      remainingPrincipal: 0,
+      remainingInterest: 0,
+    };
+  }
+  if (loan.principal_paid && !loan.interest_paid) {
+    return {
+      remainingAmount,
+      remainingPrincipal: 0,
+      remainingInterest: remainingAmount,
+    };
+  }
+  if (!loan.principal_paid && loan.interest_paid) {
+    return {
+      remainingAmount,
+      remainingPrincipal: remainingAmount,
+      remainingInterest: 0,
+    };
+  }
+  if (totalAmount <= 0) {
+    return {
+      remainingAmount: 0,
+      remainingPrincipal: 0,
+      remainingInterest: 0,
+    };
+  }
+  const remainingPrincipal = Number(((remainingAmount * principal) / totalAmount).toFixed(2));
+  const remainingInterest = Number(Math.max(0, remainingAmount - remainingPrincipal).toFixed(2));
+  return {
+    remainingAmount,
+    remainingPrincipal,
+    remainingInterest,
+  };
+}
+
+function redistributeUnpaidInstallments(installments, targetRemainingAmount) {
+  const unpaidIndices = [];
+  installments.forEach((inst, idx) => {
+    if (inst.status !== 'PAID') {
+      unpaidIndices.push(idx);
+    }
+  });
+  if (unpaidIndices.length === 0) {
+    return installments.map((inst) => ({ ...inst }));
+  }
+
+  const totalSatang = Math.max(0, Math.round(Number(targetRemainingAmount || 0) * 100));
+  const count = unpaidIndices.length;
+  const baseSatang = Math.floor(totalSatang / count);
+  const satangByIndex = new Map();
+
+  unpaidIndices.forEach((origIdx, pos) => {
+    const satang = pos === count - 1 ? totalSatang - baseSatang * (count - 1) : baseSatang;
+    satangByIndex.set(origIdx, Number((satang / 100).toFixed(2)));
+  });
+
+  return installments.map((inst, idx) =>
+    satangByIndex.has(idx) ? { ...inst, amount: satangByIndex.get(idx) } : { ...inst }
+  );
+}
+
+function deriveReopenedFlags(existingLoan) {
+  const pAt = existingLoan.principal_paid_at;
+  const iAt = existingLoan.interest_paid_at;
+  if (pAt && iAt && String(pAt) < String(iAt)) {
+    return {
+      principal_paid: true,
+      interest_paid: false,
+      principal_paid_at: pAt,
+      interest_paid_at: null,
+    };
+  }
+  if (pAt && iAt && String(iAt) < String(pAt)) {
+    return {
+      principal_paid: false,
+      interest_paid: true,
+      principal_paid_at: null,
+      interest_paid_at: iAt,
+    };
+  }
+  return {
+    principal_paid: false,
+    interest_paid: false,
+    principal_paid_at: null,
+    interest_paid_at: null,
+  };
+}
+
+function computeSettlementPlan(existingLoan, paymentType = 'BOTH', nowIso = new Date().toISOString()) {
+  const mode = String(paymentType || 'BOTH').trim().toUpperCase();
+  const normalized = normalizeRow(existingLoan);
+
+  if (normalized.status === 'PAID') {
+    return {
+      status: 'PAID',
+      principal_paid: true,
+      interest_paid: true,
+      principal_paid_at: normalized.principal_paid_at || nowIso,
+      interest_paid_at: normalized.interest_paid_at || nowIso,
+      installments: normalized.installments,
+      due_date: normalized.installments[normalized.installments.length - 1].due_date,
+    };
+  }
+
+  const { remainingPrincipal, remainingInterest } = computeRemainingSplit(normalized);
+
+  if (mode === 'BOTH') {
+    const nextInstallments = normalized.installments.map((inst) => ({
+      ...inst,
+      status: 'PAID',
+      paid_at: inst.paid_at || nowIso,
+    }));
+    return {
+      status: 'PAID',
+      principal_paid: true,
+      interest_paid: true,
+      principal_paid_at: normalized.principal_paid_at || nowIso,
+      interest_paid_at: normalized.interest_paid_at || nowIso,
+      installments: nextInstallments,
+      due_date: nextInstallments[nextInstallments.length - 1].due_date,
+    };
+  }
+
+  if (mode === 'PRINCIPAL') {
+    const nextPrincipalPaidAt = normalized.principal_paid_at || nowIso;
+    const nextInterestPaid = normalized.interest_paid || remainingInterest <= 0;
+    const nextInterestPaidAt = nextInterestPaid
+      ? normalized.interest_paid_at || nowIso
+      : null;
+
+    if (nextInterestPaid) {
+      const nextInstallments = normalized.installments.map((inst) => ({
+        ...inst,
+        status: 'PAID',
+        paid_at: inst.paid_at || nowIso,
+      }));
+      return {
+        status: 'PAID',
+        principal_paid: true,
+        interest_paid: true,
+        principal_paid_at: nextPrincipalPaidAt,
+        interest_paid_at: nextInterestPaidAt,
+        installments: nextInstallments,
+        due_date: nextInstallments[nextInstallments.length - 1].due_date,
+      };
+    }
+
+    const nextInstallments = normalized.principal_paid
+      ? normalized.installments.map((inst) => ({ ...inst }))
+      : redistributeUnpaidInstallments(normalized.installments, remainingInterest);
+    const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
+
+    return {
+      status: nextUnpaid ? 'PENDING' : 'PAID',
+      principal_paid: true,
+      interest_paid: false,
+      principal_paid_at: nextPrincipalPaidAt,
+      interest_paid_at: null,
+      installments: nextInstallments,
+      due_date: nextUnpaid
+        ? nextUnpaid.due_date
+        : nextInstallments[nextInstallments.length - 1].due_date,
+    };
+  }
+
+  if (mode === 'INTEREST') {
+    const nextInterestPaidAt = normalized.interest_paid_at || nowIso;
+    const nextPrincipalPaid = normalized.principal_paid || remainingPrincipal <= 0;
+    const nextPrincipalPaidAt = nextPrincipalPaid
+      ? normalized.principal_paid_at || nowIso
+      : null;
+
+    if (nextPrincipalPaid) {
+      const nextInstallments = normalized.installments.map((inst) => ({
+        ...inst,
+        status: 'PAID',
+        paid_at: inst.paid_at || nowIso,
+      }));
+      return {
+        status: 'PAID',
+        principal_paid: true,
+        interest_paid: true,
+        principal_paid_at: nextPrincipalPaidAt,
+        interest_paid_at: nextInterestPaidAt,
+        installments: nextInstallments,
+        due_date: nextInstallments[nextInstallments.length - 1].due_date,
+      };
+    }
+
+    const nextInstallments = normalized.interest_paid
+      ? normalized.installments.map((inst) => ({ ...inst }))
+      : redistributeUnpaidInstallments(normalized.installments, remainingPrincipal);
+    const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
+
+    return {
+      status: nextUnpaid ? 'PENDING' : 'PAID',
+      principal_paid: false,
+      interest_paid: true,
+      principal_paid_at: null,
+      interest_paid_at: nextInterestPaidAt,
+      installments: nextInstallments,
+      due_date: nextUnpaid
+        ? nextUnpaid.due_date
+        : nextInstallments[nextInstallments.length - 1].due_date,
+    };
+  }
+
+  const err = new Error('รูปแบบการปิดยอดไม่ถูกต้อง (ต้องเป็น PRINCIPAL, INTEREST หรือ BOTH)');
+  err.status = 400;
+  throw err;
 }
 
 async function fetchPgInstallmentsMap(client, loanIds) {
@@ -392,7 +643,9 @@ async function findAllLoans() {
     const p = getPool();
     const { rows } = await p.query(
       `SELECT id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-              loan_date, due_date, installment_count, note, status, created_at, updated_at
+              loan_date, due_date, installment_count, note,
+              principal_paid, interest_paid, principal_paid_at, interest_paid_at,
+              status, created_at, updated_at
        FROM loans
        ORDER BY due_date ASC, created_at DESC`
     );
@@ -410,7 +663,9 @@ async function findLoanById(id) {
     const p = getPool();
     const { rows } = await p.query(
       `SELECT id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-              loan_date, due_date, installment_count, note, status, created_at, updated_at
+              loan_date, due_date, installment_count, note,
+              principal_paid, interest_paid, principal_paid_at, interest_paid_at,
+              status, created_at, updated_at
        FROM loans
        WHERE id = $1`,
       [id]
@@ -440,6 +695,9 @@ async function insertLoan(payload) {
     ...item,
   }));
 
+  const nowIso = new Date().toISOString();
+  const isPaidOnCreate = status === 'PAID';
+
   if (isPostgresMode()) {
     const client = await getPool().connect();
     try {
@@ -447,10 +705,13 @@ async function insertLoan(payload) {
       const { rows } = await client.query(
         `INSERT INTO loans (
            id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-           loan_date, due_date, installment_count, note, status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           loan_date, due_date, installment_count, note,
+           principal_paid, interest_paid, principal_paid_at, interest_paid_at, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
+                   loan_date, due_date, installment_count, note,
+                   principal_paid, interest_paid, principal_paid_at, interest_paid_at,
+                   status, created_at, updated_at`,
         [
           id,
           payload.borrower_name,
@@ -463,6 +724,10 @@ async function insertLoan(payload) {
           schedule[0].due_date,
           installmentCount,
           note,
+          isPaidOnCreate,
+          isPaidOnCreate,
+          isPaidOnCreate ? nowIso : null,
+          isPaidOnCreate ? nowIso : null,
           status,
         ]
       );
@@ -485,7 +750,6 @@ async function insertLoan(payload) {
     }
   }
 
-  const nowIso = new Date().toISOString();
   const newLoan = {
     id,
     borrower_name: payload.borrower_name,
@@ -498,6 +762,10 @@ async function insertLoan(payload) {
     due_date: schedule[0].due_date,
     installment_count: installmentCount,
     note,
+    principal_paid: isPaidOnCreate,
+    interest_paid: isPaidOnCreate,
+    principal_paid_at: isPaidOnCreate ? nowIso : null,
+    interest_paid_at: isPaidOnCreate ? nowIso : null,
     status,
     installments: schedule,
     created_at: nowIso,
@@ -538,12 +806,32 @@ function buildUpdatedSchedule(existingLoan, payload, totalAmount) {
   }
 
   const nowIso = new Date().toISOString();
+  let settlementFlags = termsChanged
+    ? {
+        principal_paid: false,
+        interest_paid: false,
+        principal_paid_at: null,
+        interest_paid_at: null,
+      }
+    : {
+        principal_paid: Boolean(existingLoan.principal_paid),
+        interest_paid: Boolean(existingLoan.interest_paid),
+        principal_paid_at: existingLoan.principal_paid_at || null,
+        interest_paid_at: existingLoan.interest_paid_at || null,
+      };
+
   if (payload.status === 'PAID') {
     nextInstallments = nextInstallments.map((inst) => ({
       ...inst,
       status: 'PAID',
       paid_at: inst.paid_at || nowIso,
     }));
+    settlementFlags = {
+      principal_paid: true,
+      interest_paid: true,
+      principal_paid_at: existingLoan.principal_paid_at || nowIso,
+      interest_paid_at: existingLoan.interest_paid_at || nowIso,
+    };
   } else if (!termsChanged && existingLoan.status === 'PAID' && payload.status === 'PENDING') {
     // Reopening a fully paid loan resets the final installment to PENDING
     const lastIdx = nextInstallments.length - 1;
@@ -552,16 +840,28 @@ function buildUpdatedSchedule(existingLoan, payload, totalAmount) {
       status: 'PENDING',
       paid_at: null,
     };
+    settlementFlags = deriveReopenedFlags(existingLoan);
   }
 
   const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
+  const effectiveStatus = nextUnpaid ? 'PENDING' : 'PAID';
+  if (effectiveStatus === 'PAID') {
+    settlementFlags = {
+      principal_paid: true,
+      interest_paid: true,
+      principal_paid_at: settlementFlags.principal_paid_at || nowIso,
+      interest_paid_at: settlementFlags.interest_paid_at || nowIso,
+    };
+  }
+
   return {
     installmentCount,
     installments: nextInstallments,
-    effectiveStatus: nextUnpaid ? 'PENDING' : 'PAID',
+    effectiveStatus,
     effectiveDueDate: nextUnpaid
       ? nextUnpaid.due_date
       : nextInstallments[nextInstallments.length - 1].due_date,
+    ...settlementFlags,
   };
 }
 
@@ -574,8 +874,16 @@ async function updateLoan(id, payload) {
     payload.note !== undefined
       ? String(payload.note || '').trim()
       : existing.note || '';
-  const { installmentCount, installments, effectiveStatus, effectiveDueDate } =
-    buildUpdatedSchedule(existing, payload, totalAmount);
+  const {
+    installmentCount,
+    installments,
+    effectiveStatus,
+    effectiveDueDate,
+    principal_paid,
+    interest_paid,
+    principal_paid_at,
+    interest_paid_at,
+  } = buildUpdatedSchedule(existing, payload, totalAmount);
 
   if (isPostgresMode()) {
     const client = await getPool().connect();
@@ -593,11 +901,17 @@ async function updateLoan(id, payload) {
              due_date = $9,
              installment_count = $10,
              note = $11,
-             status = $12,
+             principal_paid = $12,
+             interest_paid = $13,
+             principal_paid_at = $14,
+             interest_paid_at = $15,
+             status = $16,
              updated_at = NOW()
          WHERE id = $1
          RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
+                   loan_date, due_date, installment_count, note,
+                   principal_paid, interest_paid, principal_paid_at, interest_paid_at,
+                   status, created_at, updated_at`,
         [
           id,
           payload.borrower_name,
@@ -610,6 +924,10 @@ async function updateLoan(id, payload) {
           effectiveDueDate,
           installmentCount,
           note,
+          principal_paid,
+          interest_paid,
+          principal_paid_at,
+          interest_paid_at,
           effectiveStatus,
         ]
       );
@@ -656,6 +974,10 @@ async function updateLoan(id, payload) {
     due_date: effectiveDueDate,
     installment_count: installmentCount,
     note,
+    principal_paid,
+    interest_paid,
+    principal_paid_at,
+    interest_paid_at,
     status: effectiveStatus,
     installments,
     updated_at: new Date().toISOString(),
@@ -666,29 +988,54 @@ async function updateLoan(id, payload) {
   return normalizeRow(updated);
 }
 
-async function markLoanPaid(id) {
+async function markLoanPaid(id, paymentType = 'BOTH') {
+  const nowIso = new Date().toISOString();
+
   if (isPostgresMode()) {
     const client = await getPool().connect();
     try {
       await client.query('BEGIN');
-      const { rows } = await client.query(
-        `UPDATE loans
-         SET status = 'PAID', updated_at = NOW()
-         WHERE id = $1
-         RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
-        [id]
-      );
-      if (!rows[0]) {
+      const existing = await findLoanById(id);
+      if (!existing) {
         await client.query('ROLLBACK');
         return null;
       }
-      await client.query(
-        `UPDATE loan_installments
-         SET status = 'PAID', paid_at = COALESCE(paid_at, NOW()), updated_at = NOW()
-         WHERE loan_id = $1`,
-        [id]
+
+      const plan = computeSettlementPlan(existing, paymentType, nowIso);
+      const { rows } = await client.query(
+        `UPDATE loans
+         SET status = $2,
+             due_date = $3,
+             principal_paid = $4,
+             interest_paid = $5,
+             principal_paid_at = $6,
+             interest_paid_at = $7,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
+                   loan_date, due_date, installment_count, note,
+                   principal_paid, interest_paid, principal_paid_at, interest_paid_at,
+                   status, created_at, updated_at`,
+        [
+          id,
+          plan.status,
+          plan.due_date,
+          plan.principal_paid,
+          plan.interest_paid,
+          plan.principal_paid_at,
+          plan.interest_paid_at,
+        ]
       );
+
+      for (const inst of plan.installments) {
+        await client.query(
+          `UPDATE loan_installments
+           SET amount = $3, status = $4, paid_at = $5, updated_at = NOW()
+           WHERE loan_id = $1 AND installment_no = $2`,
+          [id, inst.installment_no, inst.amount, inst.status, inst.paid_at]
+        );
+      }
+
       const instMap = await fetchPgInstallmentsMap(client, [id]);
       await client.query('COMMIT');
       return normalizeRow(rows[0], instMap.get(id));
@@ -704,19 +1051,18 @@ async function markLoanPaid(id) {
   const idx = loans.findIndex((item) => item.id === id);
   if (idx === -1) return null;
 
-  const nowIso = new Date().toISOString();
   const normalized = normalizeRow(loans[idx]);
-  const updatedInstallments = normalized.installments.map((inst) => ({
-    ...inst,
-    status: 'PAID',
-    paid_at: inst.paid_at || nowIso,
-  }));
+  const plan = computeSettlementPlan(normalized, paymentType, nowIso);
 
   loans[idx] = {
     ...normalized,
-    status: 'PAID',
-    due_date: updatedInstallments[updatedInstallments.length - 1].due_date,
-    installments: updatedInstallments,
+    status: plan.status,
+    due_date: plan.due_date,
+    principal_paid: plan.principal_paid,
+    interest_paid: plan.interest_paid,
+    principal_paid_at: plan.principal_paid_at,
+    interest_paid_at: plan.interest_paid_at,
+    installments: plan.installments,
     updated_at: nowIso,
   };
   writeDemoStore(loans);
@@ -761,14 +1107,47 @@ async function toggleInstallmentStatus(loanId, installmentNo) {
       const nextDueDate = nextUnpaid
         ? nextUnpaid.due_date
         : updatedInsts[updatedInsts.length - 1].due_date;
+      const nowIso = new Date().toISOString();
+      const flags =
+        nextLoanStatus === 'PAID'
+          ? {
+              principal_paid: true,
+              interest_paid: true,
+              principal_paid_at: existing.principal_paid_at || nowIso,
+              interest_paid_at: existing.interest_paid_at || nowIso,
+            }
+          : existing.status === 'PAID'
+            ? deriveReopenedFlags(existing)
+            : {
+                principal_paid: Boolean(existing.principal_paid),
+                interest_paid: Boolean(existing.interest_paid),
+                principal_paid_at: existing.principal_paid_at || null,
+                interest_paid_at: existing.interest_paid_at || null,
+              };
 
       const { rows } = await client.query(
         `UPDATE loans
-         SET status = $2, due_date = $3, updated_at = NOW()
+         SET status = $2,
+             due_date = $3,
+             principal_paid = $4,
+             interest_paid = $5,
+             principal_paid_at = $6,
+             interest_paid_at = $7,
+             updated_at = NOW()
          WHERE id = $1
          RETURNING id, borrower_name, phone, guarantor_name, principal, interest, total_amount,
-                   loan_date, due_date, installment_count, note, status, created_at, updated_at`,
-        [loanId, nextLoanStatus, nextDueDate]
+                   loan_date, due_date, installment_count, note,
+                   principal_paid, interest_paid, principal_paid_at, interest_paid_at,
+                   status, created_at, updated_at`,
+        [
+          loanId,
+          nextLoanStatus,
+          nextDueDate,
+          flags.principal_paid,
+          flags.interest_paid,
+          flags.principal_paid_at,
+          flags.interest_paid_at,
+        ]
       );
 
       await client.query('COMMIT');
@@ -805,9 +1184,31 @@ async function toggleInstallmentStatus(loanId, installmentNo) {
   );
 
   const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
+  const nextLoanStatus = nextUnpaid ? 'PENDING' : 'PAID';
+  const flags =
+    nextLoanStatus === 'PAID'
+      ? {
+          principal_paid: true,
+          interest_paid: true,
+          principal_paid_at: normalized.principal_paid_at || nowIso,
+          interest_paid_at: normalized.interest_paid_at || nowIso,
+        }
+      : normalized.status === 'PAID'
+        ? deriveReopenedFlags(normalized)
+        : {
+            principal_paid: Boolean(normalized.principal_paid),
+            interest_paid: Boolean(normalized.interest_paid),
+            principal_paid_at: normalized.principal_paid_at || null,
+            interest_paid_at: normalized.interest_paid_at || null,
+          };
+
   const updatedLoan = {
     ...normalized,
-    status: nextUnpaid ? 'PENDING' : 'PAID',
+    status: nextLoanStatus,
+    principal_paid: flags.principal_paid,
+    interest_paid: flags.interest_paid,
+    principal_paid_at: flags.principal_paid_at,
+    interest_paid_at: flags.interest_paid_at,
     due_date: nextUnpaid
       ? nextUnpaid.due_date
       : nextInstallments[nextInstallments.length - 1].due_date,
@@ -840,6 +1241,7 @@ async function findInstallmentsForDailyReminder(todayYmd = getTodayBangkok()) {
     const { rows } = await getPool().query(
       `SELECT l.id AS loan_id, l.borrower_name, l.phone, l.guarantor_name,
               l.principal, l.interest, l.total_amount, l.installment_count,
+              l.principal_paid, l.interest_paid,
               li.installment_no, li.due_date, li.amount
        FROM loan_installments li
        JOIN loans l ON l.id = li.loan_id
@@ -856,6 +1258,8 @@ async function findInstallmentsForDailyReminder(todayYmd = getTodayBangkok()) {
       interest: Number(row.interest),
       total_amount: Number(row.total_amount),
       installment_count: Number(row.installment_count || 1),
+      principal_paid: Boolean(row.principal_paid),
+      interest_paid: Boolean(row.interest_paid),
       installment_no: Number(row.installment_no),
       due_date: String(row.due_date).slice(0, 10),
       amount: Number(row.amount),
@@ -877,6 +1281,8 @@ async function findInstallmentsForDailyReminder(todayYmd = getTodayBangkok()) {
           interest: loan.interest,
           total_amount: loan.total_amount,
           installment_count: loan.installment_count,
+          principal_paid: Boolean(loan.principal_paid),
+          interest_paid: Boolean(loan.interest_paid),
           installment_no: inst.installment_no,
           due_date: inst.due_date,
           amount: inst.amount,

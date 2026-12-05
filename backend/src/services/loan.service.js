@@ -28,19 +28,57 @@ function enrichInstallment(inst, today = getTodayBangkok()) {
   };
 }
 
+const VALID_PAYMENT_TYPES = new Set(['PRINCIPAL', 'INTEREST', 'BOTH']);
+
 function enrichLoan(loan, today = getTodayBangkok()) {
   const installments = (loan.installments || []).map((inst) => enrichInstallment(inst, today));
   const installmentCount = Number(loan.installment_count || installments.length || 1);
   const paidInstallmentsCount = installments.filter((inst) => inst.status === 'PAID').length;
-  const paidAmount = Number(
+  const principalPaid = loan.status === 'PAID' ? true : Boolean(loan.principal_paid);
+  const interestPaid = loan.status === 'PAID' ? true : Boolean(loan.interest_paid);
+
+  const unpaidSum = Number(
     installments
-      .filter((inst) => inst.status === 'PAID')
+      .filter((inst) => inst.status !== 'PAID')
       .reduce((sum, inst) => sum + Number(inst.amount), 0)
       .toFixed(2)
   );
-  const remainingAmount = Number(
-    Math.max(0, Number(loan.total_amount) - paidAmount).toFixed(2)
-  );
+  const totalAmount = Number(loan.total_amount || 0);
+  const principal = Number(loan.principal || 0);
+  const remainingAmount =
+    loan.status === 'PAID' || (principalPaid && interestPaid)
+      ? 0
+      : Number(Math.max(0, Math.min(totalAmount, unpaidSum)).toFixed(2));
+  const paidAmount = Number(Math.max(0, totalAmount - remainingAmount).toFixed(2));
+
+  let remainingPrincipal = 0;
+  let remainingInterest = 0;
+  if (remainingAmount > 0) {
+    if (principalPaid && !interestPaid) {
+      remainingPrincipal = 0;
+      remainingInterest = remainingAmount;
+    } else if (!principalPaid && interestPaid) {
+      remainingPrincipal = remainingAmount;
+      remainingInterest = 0;
+    } else if (totalAmount > 0) {
+      remainingPrincipal = Number(((remainingAmount * principal) / totalAmount).toFixed(2));
+      remainingInterest = Number(Math.max(0, remainingAmount - remainingPrincipal).toFixed(2));
+    }
+  }
+
+  let settlementStatus = 'NONE';
+  let settlementLabel = null;
+  if (loan.status === 'PAID' || (principalPaid && interestPaid)) {
+    settlementStatus = 'BOTH_PAID';
+    settlementLabel = 'จ่ายทั้งคู่เรียบร้อย';
+  } else if (principalPaid) {
+    settlementStatus = 'PRINCIPAL_PAID';
+    settlementLabel = 'จ่ายต้นหมดแล้ว';
+  } else if (interestPaid) {
+    settlementStatus = 'INTEREST_PAID';
+    settlementLabel = 'จ่ายดอกเบี้ยหมดแล้ว';
+  }
+
   const nextInstallment = installments.find((inst) => inst.status !== 'PAID') || null;
   const lastInstallment = installments[installments.length - 1] || null;
   const nextDueDate = nextInstallment
@@ -56,6 +94,14 @@ function enrichLoan(loan, today = getTodayBangkok()) {
 
   return {
     ...loan,
+    principal_paid: principalPaid,
+    interest_paid: interestPaid,
+    principal_paid_at: loan.principal_paid_at || null,
+    interest_paid_at: loan.interest_paid_at || null,
+    remaining_principal: remainingPrincipal,
+    remaining_interest: remainingInterest,
+    settlement_status: settlementStatus,
+    settlement_label: settlementLabel,
     due_date: nextDueDate,
     installment_count: installmentCount,
     installments,
@@ -89,8 +135,8 @@ function computeSummary(enrichedLoans) {
   for (const loan of enrichedLoans) {
     if (loan.status !== 'PAID') {
       activeCount += 1;
-      totalActivePrincipal += Number(loan.principal);
-      totalPendingInterest += Number(loan.interest);
+      totalActivePrincipal += loan.principal_paid ? 0 : Number(loan.principal);
+      totalPendingInterest += loan.interest_paid ? 0 : Number(loan.remaining_interest);
       totalPendingReceivable += Number(loan.remaining_amount);
       totalCollectedActive += Number(loan.paid_amount);
 
@@ -296,8 +342,19 @@ async function editLoan(id, body) {
   };
 }
 
-async function closeLoan(id) {
-  const updated = await db.markLoanPaid(id);
+async function closeLoan(id, paymentType = 'BOTH') {
+  const normalizedType =
+    paymentType === undefined || paymentType === null || paymentType === ''
+      ? 'BOTH'
+      : String(paymentType).trim().toUpperCase();
+
+  if (!VALID_PAYMENT_TYPES.has(normalizedType)) {
+    const err = new Error('รูปแบบการปิดยอดไม่ถูกต้อง (ต้องเป็น PRINCIPAL, INTEREST หรือ BOTH)');
+    err.status = 400;
+    throw err;
+  }
+
+  const updated = await db.markLoanPaid(id, normalizedType);
   if (!updated) {
     const err = new Error('ไม่พบรายการเงินกู้ที่ต้องการปิดยอด');
     err.status = 404;
@@ -307,6 +364,7 @@ async function closeLoan(id) {
   const portfolio = await getPortfolio();
   return {
     loan: enrichLoan(updated, portfolio.today),
+    payment_type: normalizedType,
     summary: portfolio.summary,
     counts: portfolio.counts,
     today: portfolio.today,

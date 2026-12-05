@@ -198,6 +198,7 @@ function buildSeedLoans() {
       nowIso,
     });
     const nextUnpaid = installments.find((inst) => inst.status !== 'PAID');
+    const allPaid = !nextUnpaid;
     return {
       id: createId(),
       borrower_name: item.borrower_name,
@@ -210,7 +211,11 @@ function buildSeedLoans() {
       due_date: nextUnpaid ? nextUnpaid.due_date : installments[installments.length - 1].due_date,
       installment_count: item.installment_count,
       note: item.note || '',
-      status: nextUnpaid ? 'PENDING' : 'PAID',
+      principal_paid: allPaid,
+      interest_paid: allPaid,
+      principal_paid_at: allPaid ? nowIso : null,
+      interest_paid_at: allPaid ? nowIso : null,
+      status: allPaid ? 'PAID' : 'PENDING',
       installments,
       created_at: nowIso,
       updated_at: nowIso,
@@ -276,19 +281,130 @@ function enrichInstallment(inst, today = getTodayBangkokClient()) {
   };
 }
 
+const VALID_PAYMENT_TYPES = new Set(['PRINCIPAL', 'INTEREST', 'BOTH']);
+
+function computeRemainingSplit(loan) {
+  const principal = Number(loan.principal || 0);
+  const interest = Number(loan.interest || 0);
+  const totalAmount = Number(loan.total_amount ?? principal + interest);
+  const principalPaid = loan.status === 'PAID' ? true : Boolean(loan.principal_paid);
+  const interestPaid = loan.status === 'PAID' ? true : Boolean(loan.interest_paid);
+  const unpaidSum = Number(
+    (loan.installments || [])
+      .filter((inst) => inst.status !== 'PAID')
+      .reduce((sum, inst) => sum + Number(inst.amount || 0), 0)
+      .toFixed(2)
+  );
+  const remainingAmount =
+    loan.status === 'PAID' || (principalPaid && interestPaid)
+      ? 0
+      : Number(Math.max(0, Math.min(totalAmount, unpaidSum)).toFixed(2));
+
+  if (remainingAmount <= 0) {
+    return { remainingAmount: 0, remainingPrincipal: 0, remainingInterest: 0 };
+  }
+  if (principalPaid && !interestPaid) {
+    return { remainingAmount, remainingPrincipal: 0, remainingInterest: remainingAmount };
+  }
+  if (!principalPaid && interestPaid) {
+    return { remainingAmount, remainingPrincipal: remainingAmount, remainingInterest: 0 };
+  }
+  if (totalAmount <= 0) {
+    return { remainingAmount: 0, remainingPrincipal: 0, remainingInterest: 0 };
+  }
+  const remainingPrincipal = Number(((remainingAmount * principal) / totalAmount).toFixed(2));
+  const remainingInterest = Number(Math.max(0, remainingAmount - remainingPrincipal).toFixed(2));
+  return { remainingAmount, remainingPrincipal, remainingInterest };
+}
+
+function redistributeUnpaidInstallments(installments, targetRemainingAmount) {
+  const unpaidIndices = [];
+  installments.forEach((inst, idx) => {
+    if (inst.status !== 'PAID') {
+      unpaidIndices.push(idx);
+    }
+  });
+  if (unpaidIndices.length === 0) {
+    return installments.map((inst) => ({ ...inst }));
+  }
+
+  const totalSatang = Math.max(0, Math.round(Number(targetRemainingAmount || 0) * 100));
+  const count = unpaidIndices.length;
+  const baseSatang = Math.floor(totalSatang / count);
+  const satangByIndex = new Map();
+
+  unpaidIndices.forEach((origIdx, pos) => {
+    const satang = pos === count - 1 ? totalSatang - baseSatang * (count - 1) : baseSatang;
+    satangByIndex.set(origIdx, Number((satang / 100).toFixed(2)));
+  });
+
+  return installments.map((inst, idx) =>
+    satangByIndex.has(idx) ? { ...inst, amount: satangByIndex.get(idx) } : { ...inst }
+  );
+}
+
+function deriveReopenedFlags(existingLoan) {
+  const pAt = existingLoan.principal_paid_at;
+  const iAt = existingLoan.interest_paid_at;
+  if (pAt && iAt && String(pAt) < String(iAt)) {
+    return {
+      principal_paid: true,
+      interest_paid: false,
+      principal_paid_at: pAt,
+      interest_paid_at: null,
+    };
+  }
+  if (pAt && iAt && String(iAt) < String(pAt)) {
+    return {
+      principal_paid: false,
+      interest_paid: true,
+      principal_paid_at: null,
+      interest_paid_at: iAt,
+    };
+  }
+  return {
+    principal_paid: false,
+    interest_paid: false,
+    principal_paid_at: null,
+    interest_paid_at: null,
+  };
+}
+
 function enrichLoan(loan, today = getTodayBangkokClient()) {
   const installments = (loan.installments || []).map((inst) => enrichInstallment(inst, today));
   const installmentCount = Number(loan.installment_count || installments.length || 1);
   const paidInstallmentsCount = installments.filter((inst) => inst.status === 'PAID').length;
-  const paidAmount = Number(
-    installments
-      .filter((inst) => inst.status === 'PAID')
-      .reduce((sum, inst) => sum + Number(inst.amount), 0)
-      .toFixed(2)
-  );
-  const remainingAmount = Number(
-    Math.max(0, Number(loan.total_amount) - paidAmount).toFixed(2)
-  );
+  const principalPaid = loan.status === 'PAID' ? true : Boolean(loan.principal_paid);
+  const interestPaid = loan.status === 'PAID' ? true : Boolean(loan.interest_paid);
+  const principalPaidAt = principalPaid
+    ? loan.principal_paid_at || (loan.status === 'PAID' ? loan.updated_at || null : null)
+    : null;
+  const interestPaidAt = interestPaid
+    ? loan.interest_paid_at || (loan.status === 'PAID' ? loan.updated_at || null : null)
+    : null;
+
+  const { remainingAmount, remainingPrincipal, remainingInterest } = computeRemainingSplit({
+    ...loan,
+    principal_paid: principalPaid,
+    interest_paid: interestPaid,
+    installments,
+  });
+  const totalAmount = Number(loan.total_amount || 0);
+  const paidAmount = Number(Math.max(0, totalAmount - remainingAmount).toFixed(2));
+
+  let settlementStatus = 'NONE';
+  let settlementLabel = null;
+  if (loan.status === 'PAID' || (principalPaid && interestPaid)) {
+    settlementStatus = 'BOTH_PAID';
+    settlementLabel = 'จ่ายทั้งคู่เรียบร้อย';
+  } else if (principalPaid) {
+    settlementStatus = 'PRINCIPAL_PAID';
+    settlementLabel = 'จ่ายต้นหมดแล้ว';
+  } else if (interestPaid) {
+    settlementStatus = 'INTEREST_PAID';
+    settlementLabel = 'จ่ายดอกเบี้ยหมดแล้ว';
+  }
+
   const nextInstallment = installments.find((inst) => inst.status !== 'PAID') || null;
   const lastInstallment = installments[installments.length - 1] || null;
   const nextDueDate = nextInstallment
@@ -303,6 +419,14 @@ function enrichLoan(loan, today = getTodayBangkokClient()) {
   return {
     ...loan,
     note: typeof loan.note === 'string' ? loan.note : '',
+    principal_paid: principalPaid,
+    interest_paid: interestPaid,
+    principal_paid_at: principalPaidAt,
+    interest_paid_at: interestPaidAt,
+    remaining_principal: remainingPrincipal,
+    remaining_interest: remainingInterest,
+    settlement_status: settlementStatus,
+    settlement_label: settlementLabel,
     due_date: nextDueDate,
     installment_count: installmentCount,
     installments,
@@ -336,8 +460,8 @@ function computeSummary(enrichedLoans) {
   for (const loan of enrichedLoans) {
     if (loan.status !== 'PAID') {
       activeCount += 1;
-      totalActivePrincipal += Number(loan.principal);
-      totalPendingInterest += Number(loan.interest);
+      totalActivePrincipal += loan.principal_paid ? 0 : Number(loan.principal);
+      totalPendingInterest += loan.interest_paid ? 0 : Number(loan.remaining_interest);
       totalPendingReceivable += Number(loan.remaining_amount);
       totalCollectedActive += Number(loan.paid_amount);
 
@@ -595,9 +719,15 @@ function buildLoanCreatedFlex(loan) {
 function buildReminderItemBox(item, accentColor, isOverdue) {
   const count = Number(item.installment_count || 1);
   const roundBadge = count > 1 ? `งวดที่ ${item.installment_no}/${count}` : 'จ่ายครั้งเดียว';
+  const settlementNote =
+    item.principal_paid && !item.interest_paid
+      ? ' • จ่ายต้นหมด (ค้างดอก)'
+      : item.interest_paid && !item.principal_paid
+        ? ' • จ่ายดอกหมด (ค้างต้น)'
+        : '';
   const roundActionText = isOverdue
-    ? `${roundBadge} • เกิน ${item.days_overdue} วัน`
-    : `${roundBadge} รอบนี้เก็บ ${formatCurrency(item.amount)}`;
+    ? `${roundBadge} • เกิน ${item.days_overdue} วัน${settlementNote}`
+    : `${roundBadge} รอบนี้เก็บ ${formatCurrency(item.amount)}${settlementNote}`;
 
   return {
     type: 'box',
@@ -797,11 +927,16 @@ export const staticDemoApi = {
       paid_at: valid.status === 'PAID' ? nowIso : null,
     }));
 
+    const isPaidOnCreate = valid.status === 'PAID';
     const newLoan = {
       id: createId(),
       ...valid,
       total_amount: totalAmount,
       due_date: installments[0].due_date,
+      principal_paid: isPaidOnCreate,
+      interest_paid: isPaidOnCreate,
+      principal_paid_at: isPaidOnCreate ? nowIso : null,
+      interest_paid_at: isPaidOnCreate ? nowIso : null,
       installments,
       created_at: nowIso,
       updated_at: nowIso,
@@ -861,12 +996,32 @@ export const staticDemoApi = {
       }));
     }
 
+    let settlementFlags = termsChanged
+      ? {
+          principal_paid: false,
+          interest_paid: false,
+          principal_paid_at: null,
+          interest_paid_at: null,
+        }
+      : {
+          principal_paid: Boolean(existing.principal_paid),
+          interest_paid: Boolean(existing.interest_paid),
+          principal_paid_at: existing.principal_paid_at || null,
+          interest_paid_at: existing.interest_paid_at || null,
+        };
+
     if (valid.status === 'PAID') {
       nextInstallments = nextInstallments.map((inst) => ({
         ...inst,
         status: 'PAID',
         paid_at: inst.paid_at || nowIso,
       }));
+      settlementFlags = {
+        principal_paid: true,
+        interest_paid: true,
+        principal_paid_at: existing.principal_paid_at || nowIso,
+        interest_paid_at: existing.interest_paid_at || nowIso,
+      };
     } else if (!termsChanged && existing.status === 'PAID' && valid.status === 'PENDING') {
       const lastIdx = nextInstallments.length - 1;
       nextInstallments[lastIdx] = {
@@ -874,14 +1029,26 @@ export const staticDemoApi = {
         status: 'PENDING',
         paid_at: null,
       };
+      settlementFlags = deriveReopenedFlags(existing);
     }
 
     const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
+    const nextStatus = nextUnpaid ? 'PENDING' : 'PAID';
+    if (nextStatus === 'PAID') {
+      settlementFlags = {
+        principal_paid: true,
+        interest_paid: true,
+        principal_paid_at: settlementFlags.principal_paid_at || nowIso,
+        interest_paid_at: settlementFlags.interest_paid_at || nowIso,
+      };
+    }
+
     const updated = {
       ...existing,
       ...valid,
+      ...settlementFlags,
       total_amount: totalAmount,
-      status: nextUnpaid ? 'PENDING' : 'PAID',
+      status: nextStatus,
       due_date: nextUnpaid
         ? nextUnpaid.due_date
         : nextInstallments[nextInstallments.length - 1].due_date,
@@ -901,7 +1068,16 @@ export const staticDemoApi = {
     };
   },
 
-  async markLoanPaid(id) {
+  async markLoanPaid(id, paymentType = 'BOTH') {
+    const mode =
+      paymentType === undefined || paymentType === null || paymentType === ''
+        ? 'BOTH'
+        : String(paymentType).trim().toUpperCase();
+
+    if (!VALID_PAYMENT_TYPES.has(mode)) {
+      throw createHttpError(400, 'รูปแบบการปิดยอดไม่ถูกต้อง (ต้องเป็น PRINCIPAL, INTEREST หรือ BOTH)');
+    }
+
     const loans = readLoansStore();
     const idx = loans.findIndex((item) => item.id === id);
     if (idx === -1) {
@@ -910,16 +1086,78 @@ export const staticDemoApi = {
 
     const nowIso = new Date().toISOString();
     const existing = loans[idx];
-    const nextInstallments = (existing.installments || []).map((inst) => ({
-      ...inst,
-      status: 'PAID',
-      paid_at: inst.paid_at || nowIso,
-    }));
+    const existingInstallments = existing.installments || [];
+    const { remainingPrincipal, remainingInterest } = computeRemainingSplit(existing);
 
+    let nextInstallments = existingInstallments.map((inst) => ({ ...inst }));
+    let nextStatus = existing.status === 'PAID' ? 'PAID' : 'PENDING';
+    let nextPrincipalPaid = existing.status === 'PAID' ? true : Boolean(existing.principal_paid);
+    let nextInterestPaid = existing.status === 'PAID' ? true : Boolean(existing.interest_paid);
+    let nextPrincipalPaidAt = existing.principal_paid_at || null;
+    let nextInterestPaidAt = existing.interest_paid_at || null;
+
+    if (existing.status !== 'PAID') {
+      if (mode === 'BOTH') {
+        nextPrincipalPaid = true;
+        nextInterestPaid = true;
+        nextPrincipalPaidAt = nextPrincipalPaidAt || nowIso;
+        nextInterestPaidAt = nextInterestPaidAt || nowIso;
+        nextInstallments = existingInstallments.map((inst) => ({
+          ...inst,
+          status: 'PAID',
+          paid_at: inst.paid_at || nowIso,
+        }));
+        nextStatus = 'PAID';
+      } else if (mode === 'PRINCIPAL') {
+        nextPrincipalPaid = true;
+        nextPrincipalPaidAt = nextPrincipalPaidAt || nowIso;
+        if (nextInterestPaid || remainingInterest <= 0) {
+          nextInterestPaid = true;
+          nextInterestPaidAt = nextInterestPaidAt || nowIso;
+          nextInstallments = existingInstallments.map((inst) => ({
+            ...inst,
+            status: 'PAID',
+            paid_at: inst.paid_at || nowIso,
+          }));
+          nextStatus = 'PAID';
+        } else {
+          if (!existing.principal_paid) {
+            nextInstallments = redistributeUnpaidInstallments(existingInstallments, remainingInterest);
+          }
+          nextStatus = nextInstallments.some((inst) => inst.status !== 'PAID') ? 'PENDING' : 'PAID';
+        }
+      } else if (mode === 'INTEREST') {
+        nextInterestPaid = true;
+        nextInterestPaidAt = nextInterestPaidAt || nowIso;
+        if (nextPrincipalPaid || remainingPrincipal <= 0) {
+          nextPrincipalPaid = true;
+          nextPrincipalPaidAt = nextPrincipalPaidAt || nowIso;
+          nextInstallments = existingInstallments.map((inst) => ({
+            ...inst,
+            status: 'PAID',
+            paid_at: inst.paid_at || nowIso,
+          }));
+          nextStatus = 'PAID';
+        } else {
+          if (!existing.interest_paid) {
+            nextInstallments = redistributeUnpaidInstallments(existingInstallments, remainingPrincipal);
+          }
+          nextStatus = nextInstallments.some((inst) => inst.status !== 'PAID') ? 'PENDING' : 'PAID';
+        }
+      }
+    }
+
+    const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
     const updated = {
       ...existing,
-      status: 'PAID',
-      due_date: nextInstallments[nextInstallments.length - 1]?.due_date || existing.due_date,
+      status: nextStatus,
+      principal_paid: nextPrincipalPaid,
+      interest_paid: nextInterestPaid,
+      principal_paid_at: nextPrincipalPaidAt,
+      interest_paid_at: nextInterestPaidAt,
+      due_date: nextUnpaid
+        ? nextUnpaid.due_date
+        : nextInstallments[nextInstallments.length - 1]?.due_date || existing.due_date,
       installments: nextInstallments,
       updated_at: nowIso,
     };
@@ -929,6 +1167,7 @@ export const staticDemoApi = {
     const portfolio = buildPortfolio();
     return {
       loan: enrichLoan(updated, portfolio.today),
+      payment_type: mode,
       summary: portfolio.summary,
       counts: portfolio.counts,
       today: portfolio.today,
@@ -963,9 +1202,31 @@ export const staticDemoApi = {
     });
 
     const nextUnpaid = nextInstallments.find((inst) => inst.status !== 'PAID');
+    const nextLoanStatus = nextUnpaid ? 'PENDING' : 'PAID';
+    const flags =
+      nextLoanStatus === 'PAID'
+        ? {
+            principal_paid: true,
+            interest_paid: true,
+            principal_paid_at: existing.principal_paid_at || nowIso,
+            interest_paid_at: existing.interest_paid_at || nowIso,
+          }
+        : existing.status === 'PAID'
+          ? deriveReopenedFlags(existing)
+          : {
+              principal_paid: Boolean(existing.principal_paid),
+              interest_paid: Boolean(existing.interest_paid),
+              principal_paid_at: existing.principal_paid_at || null,
+              interest_paid_at: existing.interest_paid_at || null,
+            };
+
     const updated = {
       ...existing,
-      status: nextUnpaid ? 'PENDING' : 'PAID',
+      status: nextLoanStatus,
+      principal_paid: flags.principal_paid,
+      interest_paid: flags.interest_paid,
+      principal_paid_at: flags.principal_paid_at,
+      interest_paid_at: flags.interest_paid_at,
       due_date: nextUnpaid
         ? nextUnpaid.due_date
         : nextInstallments[nextInstallments.length - 1].due_date,
@@ -1030,6 +1291,8 @@ export const staticDemoApi = {
           interest: loan.interest,
           total_amount: loan.total_amount,
           installment_count: loan.installment_count || 1,
+          principal_paid: Boolean(loan.principal_paid),
+          interest_paid: Boolean(loan.interest_paid),
           installment_no: inst.installment_no,
           due_date: inst.due_date,
           amount: inst.amount,

@@ -38,7 +38,8 @@ async function updateLoan(req, res, next) {
 
 async function payLoan(req, res, next) {
   try {
-    const result = await loanService.closeLoan(req.params.id);
+    const paymentType = req.body?.payment_type;
+    const result = await loanService.closeLoan(req.params.id, paymentType);
     return res.json(result);
   } catch (err) {
     return next(err);

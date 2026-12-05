@@ -97,9 +97,10 @@ const serverApi = {
       body: payload,
     });
   },
-  markLoanPaid(id) {
+  markLoanPaid(id, paymentType = 'BOTH') {
     return request(`/api/loans/${encodeURIComponent(id)}/pay`, {
       method: 'PATCH',
+      body: { payment_type: paymentType },
     });
   },
   toggleInstallment(loanId, installmentNo) {

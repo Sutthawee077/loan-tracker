@@ -182,14 +182,36 @@ export default function LoanTable({
                       isPaid ? 'text-[#78716C]' : 'text-[#57534E]'
                     }`}
                   >
-                    {formatCurrency(loan.principal)}
+                    <span
+                      className={`block ${
+                        loan.principal_paid && !isPaid ? 'line-through text-[#A8A29E]' : ''
+                      }`}
+                    >
+                      {formatCurrency(loan.principal)}
+                    </span>
+                    {loan.principal_paid && !isPaid && (
+                      <span className="block text-[11px] font-sans text-[#0F766E]">
+                        จ่ายต้นหมด
+                      </span>
+                    )}
                   </td>
                   <td
                     className={`py-3 px-2 text-right font-figure whitespace-nowrap ${
                       isPaid ? 'text-[#78716C]' : 'text-[#57534E]'
                     }`}
                   >
-                    {formatCurrency(loan.interest)}
+                    <span
+                      className={`block ${
+                        loan.interest_paid && !isPaid ? 'line-through text-[#A8A29E]' : ''
+                      }`}
+                    >
+                      {formatCurrency(loan.interest)}
+                    </span>
+                    {loan.interest_paid && !isPaid && (
+                      <span className="block text-[11px] font-sans text-[#0F766E]">
+                        จ่ายดอกหมด
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 px-2 text-right whitespace-nowrap">
                     <span
@@ -199,11 +221,15 @@ export default function LoanTable({
                     >
                       {formatCurrency(loan.total_amount)}
                     </span>
-                    {count > 1 && !isPaid && loan.next_installment && (
+                    {!isPaid && count > 1 && loan.next_installment ? (
                       <span className="block text-[11px] font-figure text-[#0F766E]">
                         รอบนี้ {formatCurrency(loan.next_installment.amount)}
                       </span>
-                    )}
+                    ) : !isPaid && (loan.principal_paid || loan.interest_paid) ? (
+                      <span className="block text-[11px] font-figure text-[#0F766E]">
+                        เหลือ {formatCurrency(loan.remaining_amount)}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="py-3 px-2 whitespace-nowrap text-xs text-[#57534E]">
                     {formatThaiDate(loan.loan_date)}
@@ -218,16 +244,22 @@ export default function LoanTable({
                     >
                       {loan.status_label}
                     </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenDetail(loan);
-                      }}
-                      className="block mt-1 text-[11px] font-figure text-[#0F766E] hover:underline cursor-pointer"
-                    >
-                      งวด {paidCount}/{count}
-                    </button>
+                    {isPaid ? (
+                      <span className="block mt-1 text-[11px] text-[#78716C]">
+                        จ่ายทั้งคู่เรียบร้อย
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenDetail(loan);
+                        }}
+                        className="block mt-1 text-[11px] font-figure text-[#0F766E] hover:underline cursor-pointer"
+                      >
+                        งวด {paidCount}/{count}
+                      </button>
+                    )}
                   </td>
                   <td
                     className="py-3 px-3 whitespace-nowrap text-right"
@@ -321,24 +353,48 @@ export default function LoanTable({
               <div className="grid grid-cols-3 gap-2 bg-white/80 border border-[#E7E5E0] rounded-lg p-3 text-xs">
                 <div>
                   <span className="block text-[#78716C]">เงินต้น</span>
-                  <span className="font-figure font-medium text-[#57534E]">
+                  <span
+                    className={`font-figure font-medium block ${
+                      loan.principal_paid && !isPaid
+                        ? 'line-through text-[#A8A29E]'
+                        : 'text-[#57534E]'
+                    }`}
+                  >
                     {formatCurrency(loan.principal)}
                   </span>
+                  {loan.principal_paid && !isPaid && (
+                    <span className="block text-[11px] text-[#0F766E]">จ่ายต้นหมด</span>
+                  )}
                 </div>
                 <div>
                   <span className="block text-[#78716C]">ดอกเบี้ย</span>
-                  <span className="font-figure font-medium text-[#57534E]">
+                  <span
+                    className={`font-figure font-medium block ${
+                      loan.interest_paid && !isPaid
+                        ? 'line-through text-[#A8A29E]'
+                        : 'text-[#57534E]'
+                    }`}
+                  >
                     {formatCurrency(loan.interest)}
                   </span>
+                  {loan.interest_paid && !isPaid && (
+                    <span className="block text-[11px] text-[#0F766E]">จ่ายดอกหมด</span>
+                  )}
                 </div>
                 <div className="text-right">
                   <span className="block text-[#78716C]">
-                    {count > 1 && !isPaid && loan.next_installment ? 'รอบนี้เก็บ' : 'ยอดรวม'}
+                    {!isPaid && count > 1 && loan.next_installment
+                      ? 'รอบนี้เก็บ'
+                      : !isPaid && (loan.principal_paid || loan.interest_paid)
+                        ? 'คงเหลือ'
+                        : 'ยอดรวม'}
                   </span>
                   <span className="font-figure font-medium text-[#1C1917]">
-                    {count > 1 && !isPaid && loan.next_installment
+                    {!isPaid && count > 1 && loan.next_installment
                       ? formatCurrency(loan.next_installment.amount)
-                      : formatCurrency(loan.total_amount)}
+                      : !isPaid && (loan.principal_paid || loan.interest_paid)
+                        ? formatCurrency(loan.remaining_amount)
+                        : formatCurrency(loan.total_amount)}
                   </span>
                 </div>
               </div>

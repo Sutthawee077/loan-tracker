@@ -177,9 +177,15 @@ function buildReminderItemBox(item, accentColor, isOverdue) {
     count > 1
       ? `งวดที่ ${item.installment_no}/${count}`
       : 'จ่ายครั้งเดียว';
+  const settlementNote =
+    item.principal_paid && !item.interest_paid
+      ? ' • จ่ายต้นหมด (ค้างดอก)'
+      : item.interest_paid && !item.principal_paid
+        ? ' • จ่ายดอกหมด (ค้างต้น)'
+        : '';
   const roundActionText = isOverdue
-    ? `${roundBadge} • เกิน ${item.days_overdue} วัน`
-    : `${roundBadge} รอบนี้เก็บ ${formatBaht(item.amount)}`;
+    ? `${roundBadge} • เกิน ${item.days_overdue} วัน${settlementNote}`
+    : `${roundBadge} รอบนี้เก็บ ${formatBaht(item.amount)}${settlementNote}`;
 
   return {
     type: 'box',
