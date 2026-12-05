@@ -203,7 +203,6 @@ async function getPasskeyRegisterOptions(req, res, next) {
       authenticatorSelection: {
         residentKey: 'preferred',
         userVerification: 'required',
-        authenticatorAttachment: 'platform',
       },
     });
 

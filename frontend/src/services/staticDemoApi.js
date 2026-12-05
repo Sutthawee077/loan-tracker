@@ -635,6 +635,23 @@ function buildKeyValueRow(label, value, valueColor = '#1C1917', bold = false) {
   };
 }
 
+function buildStaticOpenWebButton() {
+  return {
+    type: 'button',
+    style: 'primary',
+    color: '#0F766E',
+    height: 'sm',
+    action: {
+      type: 'uri',
+      label: 'ดูรายละเอียดเพิ่มเติม',
+      uri:
+        typeof window !== 'undefined'
+          ? window.location.href
+          : 'https://loan-tracker-gilt.vercel.app/?openExternalBrowser=1',
+    },
+  };
+}
+
 function buildLoanCreatedFlex(loan) {
   const count = Number(loan.installment_count || 1);
   const firstInst = loan.installments && loan.installments[0];
@@ -706,9 +723,11 @@ function buildLoanCreatedFlex(loan) {
       footer: {
         type: 'box',
         layout: 'vertical',
+        spacing: 'sm',
         paddingAll: '12px',
         backgroundColor: '#F7F6F3',
         contents: [
+          buildStaticOpenWebButton(),
           { type: 'text', text: `แจ้งเตือนอัตโนมัติ • ${getNowBangkokFormatted()}`, size: 'xxs', color: '#78716C', align: 'center' },
         ],
       },
@@ -888,9 +907,11 @@ function buildDailyReminderFlex({
       footer: {
         type: 'box',
         layout: 'vertical',
+        spacing: 'sm',
         paddingAll: '12px',
         backgroundColor: '#F7F6F3',
         contents: [
+          buildStaticOpenWebButton(),
           { type: 'text', text: `รวมทั้งหมด ${totalCount} งวด • Asia/Bangkok`, size: 'xxs', color: '#78716C', align: 'center' },
         ],
       },

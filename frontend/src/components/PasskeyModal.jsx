@@ -1,8 +1,21 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ScanFace, Plus, Trash2, X } from 'lucide-react';
 import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 import { api } from '../services/api';
 import { formatBangkokDateTime } from '../utils/format';
+
+const PREFETCH_TTL_MS = 4 * 60 * 1000;
+
+function isIosDevice() {
+  return typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+}
+
+function isIosInAppBrowser() {
+  return (
+    isIosDevice() &&
+    /\b(GSA|Line|FBAN|FBAV|Instagram|MicroMessenger)\b/i.test(navigator.userAgent || '')
+  );
+}
 
 function detectDeviceName() {
   if (typeof navigator === 'undefined') return 'อุปกรณ์นี้';
@@ -23,8 +36,24 @@ export default function PasskeyModal({ open, onClose, onPasskeysChanged }) {
   const [deviceName, setDeviceName] = useState('อุปกรณ์นี้');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const prefetchedRef = useRef(null);
 
   const supported = browserSupportsWebAuthn();
+  const inAppIos = isIosInAppBrowser();
+
+  const prefetchRegisterOptions = useCallback(async () => {
+    if (!supported) return;
+    try {
+      const data = await api.getPasskeyRegisterOptions();
+      prefetchedRef.current = {
+        challengeId: data.challengeId,
+        options: data.options,
+        fetchedAt: Date.now(),
+      };
+    } catch {
+      // Silent pre-fetch; handleRegister fetches on demand if unavailable.
+    }
+  }, [supported]);
 
   const loadPasskeys = useCallback(async () => {
     setLoadingList(true);
@@ -42,11 +71,15 @@ export default function PasskeyModal({ open, onClose, onPasskeysChanged }) {
   }, [onPasskeysChanged]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prefetchedRef.current = null;
+      return;
+    }
     setDeviceName(detectDeviceName());
     setSuccessMsg('');
     loadPasskeys();
-  }, [open, loadPasskeys]);
+    prefetchRegisterOptions();
+  }, [open, loadPasskeys, prefetchRegisterOptions]);
 
   useEffect(() => {
     if (!open || registering || deletingId) return;
@@ -62,11 +95,23 @@ export default function PasskeyModal({ open, onClose, onPasskeysChanged }) {
   if (!open) return null;
 
   async function handleRegister() {
+    const cached = prefetchedRef.current;
+    const hasFreshCache = Boolean(cached && Date.now() - cached.fetchedAt < PREFETCH_TTL_MS);
+    if (hasFreshCache) {
+      prefetchedRef.current = null;
+    }
+
     setError('');
     setSuccessMsg('');
     setRegistering(true);
     try {
-      const { challengeId, options } = await api.getPasskeyRegisterOptions();
+      let challengeId;
+      let options;
+      if (hasFreshCache) {
+        ({ challengeId, options } = cached);
+      } else {
+        ({ challengeId, options } = await api.getPasskeyRegisterOptions());
+      }
       const response = await startRegistration({ optionsJSON: options });
       const result = await api.verifyPasskeyRegister({
         challengeId,
@@ -77,9 +122,17 @@ export default function PasskeyModal({ open, onClose, onPasskeysChanged }) {
       setPasskeys(list);
       onPasskeysChanged?.(list.length > 0);
       setSuccessMsg('เพิ่มสแกนหน้า / ลายนิ้วมือสำหรับอุปกรณ์นี้แล้ว');
+      prefetchRegisterOptions();
     } catch (err) {
+      prefetchRegisterOptions();
       if (err?.name === 'NotAllowedError') {
-        setError('ยกเลิกการยืนยันตัวตนหรือหมดเวลา กรุณาลองใหม่อีกครั้ง');
+        if (inAppIos) {
+          setError('เบราว์เซอร์ในแอปนี้บน iPhone บล็อก Face ID กรุณาเปิดลิงก์ใน Safari หรือ Chrome แทน');
+        } else if (isIosDevice()) {
+          setError('ยกเลิกการยืนยันตัวตนหรือหมดเวลา กรุณาลองกดอีกครั้ง (บน iPhone ต้องเปิด iCloud พวงกุญแจ / Passwords ไว้ด้วย)');
+        } else {
+          setError('ยกเลิกการยืนยันตัวตนหรือหมดเวลา กรุณาลองใหม่อีกครั้ง');
+        }
       } else if (err?.name === 'InvalidStateError') {
         setError('อุปกรณ์นี้ถูกเพิ่มสแกนหน้าไว้ในระบบแล้ว');
       } else {
@@ -183,6 +236,11 @@ export default function PasskeyModal({ open, onClose, onPasskeysChanged }) {
           {!supported && (
             <p className="text-xs text-[#B45309]">
               เบราว์เซอร์นี้ไม่รองรับ WebAuthn หรือไม่ได้เปิดผ่าน HTTPS
+            </p>
+          )}
+          {supported && inAppIos && (
+            <p className="text-xs text-[#B45309]">
+              ตรวจพบการเปิดผ่านเบราว์เซอร์ในแอปบน iPhone ซึ่งระบบไม่รองรับ Face ID แนะนำเปิดลิงก์นี้ใน Safari หรือ Chrome โดยตรง
             </p>
           )}
         </div>

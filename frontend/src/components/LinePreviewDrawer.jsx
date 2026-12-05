@@ -72,6 +72,28 @@ function renderFlexNode(node, idx) {
     );
   }
 
+  if (node.type === 'button') {
+    const isPrimary = node.style === 'primary';
+    const label = node.action?.label || 'เปิดดูเพิ่มเติม';
+    const uri = node.action?.type === 'uri' ? node.action.uri : '#';
+    return (
+      <a
+        key={idx}
+        href={uri}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="w-full h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center transition-opacity hover:opacity-90"
+        style={{
+          backgroundColor: isPrimary ? node.color || '#0F766E' : '#FFFFFF',
+          color: isPrimary ? '#FFFFFF' : node.color || '#0F766E',
+          border: isPrimary ? 'none' : '1px solid #E7E5E0',
+        }}
+      >
+        {label}
+      </a>
+    );
+  }
+
   return null;
 }
 
@@ -111,7 +133,7 @@ function FlexBubbleCard({ log }) {
 
           {bubble.footer && (
             <div
-              className="px-4 py-2 border-t border-[#E7E5E0]"
+              className="px-4 py-3 border-t border-[#E7E5E0] flex flex-col gap-2"
               style={{ backgroundColor: bubble.footer.backgroundColor || '#F7F6F3' }}
             >
               {(bubble.footer.contents || []).map((node, idx) => renderFlexNode(node, idx))}

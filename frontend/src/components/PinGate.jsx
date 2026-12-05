@@ -1,7 +1,9 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { Lock, Delete, ArrowRight, ShieldCheck, ScanFace } from 'lucide-react';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { api } from '../services/api';
+
+const PREFETCH_TTL_MS = 4 * 60 * 1000;
 
 export default function PinGate({
   demoMode,
@@ -15,12 +17,35 @@ export default function PinGate({
   const [biometricLoading, setBiometricLoading] = useState(false);
   const [error, setError] = useState(initialMessage || '');
   const inputRef = useRef(null);
+  const prefetchedLoginRef = useRef(null);
 
   const canUseBiometric = !staticDemo && hasPasskey && browserSupportsWebAuthn();
+
+  const prefetchLoginOptions = useCallback(async () => {
+    if (!canUseBiometric) return;
+    try {
+      const data = await api.getPasskeyLoginOptions();
+      prefetchedLoginRef.current = {
+        challengeId: data.challengeId,
+        options: data.options,
+        fetchedAt: Date.now(),
+      };
+    } catch {
+      // Silent pre-fetch; handleBiometricUnlock fetches on demand if unavailable.
+    }
+  }, [canUseBiometric]);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (canUseBiometric) {
+      prefetchLoginOptions();
+    } else {
+      prefetchedLoginRef.current = null;
+    }
+  }, [canUseBiometric, prefetchLoginOptions]);
 
   useEffect(() => {
     if (initialMessage) {
@@ -75,14 +100,27 @@ export default function PinGate({
 
   async function handleBiometricUnlock() {
     if (loading || biometricLoading) return;
+    const cached = prefetchedLoginRef.current;
+    const hasFreshCache = Boolean(cached && Date.now() - cached.fetchedAt < PREFETCH_TTL_MS);
+    if (hasFreshCache) {
+      prefetchedLoginRef.current = null;
+    }
+
     setError('');
     setBiometricLoading(true);
     try {
-      const { challengeId, options } = await api.getPasskeyLoginOptions();
+      let challengeId;
+      let options;
+      if (hasFreshCache) {
+        ({ challengeId, options } = cached);
+      } else {
+        ({ challengeId, options } = await api.getPasskeyLoginOptions());
+      }
       const response = await startAuthentication({ optionsJSON: options });
       const result = await api.verifyPasskeyLogin({ challengeId, response });
       onAuthenticated(result);
     } catch (err) {
+      prefetchLoginOptions();
       if (err?.name === 'NotAllowedError') {
         setError('ยกเลิกการสแกนหน้า / ลายนิ้วมือ สามารถกดลองใหม่หรือกรอกรหัส PIN ได้');
       } else {

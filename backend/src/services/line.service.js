@@ -62,8 +62,44 @@ function buildKeyValueRow(label, value, valueColor = '#1C1917', bold = false) {
   };
 }
 
+function resolveAppWebUrl() {
+  const raw = (
+    process.env.APP_URL ||
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL ||
+    ''
+  ).trim();
+  if (!raw) return '';
+  const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const parsed = new URL(withProto);
+    if (parsed.protocol !== 'https:') return '';
+    parsed.searchParams.set('openExternalBrowser', '1');
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function buildOpenWebButton(label = 'ดูรายละเอียดเพิ่มเติม') {
+  const uri = resolveAppWebUrl();
+  if (!uri) return null;
+  return {
+    type: 'button',
+    style: 'primary',
+    color: '#0F766E',
+    height: 'sm',
+    action: {
+      type: 'uri',
+      label,
+      uri,
+    },
+  };
+}
+
 function buildLoanCreatedFlexMessage(loan) {
   const count = Number(loan.installment_count || 1);
+  const openWebBtn = buildOpenWebButton('ดูรายละเอียดเพิ่มเติม');
   const firstInst = loan.installments && loan.installments[0];
   const lastInst =
     loan.installments && loan.installments[loan.installments.length - 1];
@@ -146,9 +182,11 @@ function buildLoanCreatedFlexMessage(loan) {
     footer: {
       type: 'box',
       layout: 'vertical',
+      spacing: 'sm',
       paddingAll: '12px',
       backgroundColor: '#F7F6F3',
       contents: [
+        ...(openWebBtn ? [openWebBtn] : []),
         {
           type: 'text',
           text: `แจ้งเตือนอัตโนมัติ • ${getNowBangkokFormatted()}`,
@@ -278,6 +316,7 @@ function buildDailyReminderFlexMessage({
       ? 'สรุปแจ้งเตือนเก็บรอบเย็น (18:00 น.)'
       : 'สรุปแจ้งเตือนเก็บรอบเช้า (08:00 น.)';
   const roundShort = round === 'evening' ? 'เย็น' : 'เช้า';
+  const openWebBtn = buildOpenWebButton('ดูรายละเอียดเพิ่มเติม');
 
   const bodyContents = [];
   let hasSection = false;
@@ -473,9 +512,11 @@ function buildDailyReminderFlexMessage({
     footer: {
       type: 'box',
       layout: 'vertical',
+      spacing: 'sm',
       paddingAll: '12px',
       backgroundColor: '#F7F6F3',
       contents: [
+        ...(openWebBtn ? [openWebBtn] : []),
         {
           type: 'text',
           text: `รวมทั้งหมด ${totalCount} งวด • Asia/Bangkok`,
@@ -701,6 +742,7 @@ async function replyLineText(replyToken, text) {
 
 module.exports = {
   isLineConfigured,
+  resolveAppWebUrl,
   getLineLogs,
   clearLineLogs,
   buildLoanCreatedFlexMessage,
