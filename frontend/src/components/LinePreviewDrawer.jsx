@@ -57,11 +57,11 @@ function renderFlexNode(node, idx) {
             : node.margin === 'md'
               ? 'mt-2'
               : node.margin === 'sm'
-                ? 'mt-1.5'
+                ? 'mt-2'
                 : node.margin === 'xs'
                   ? 'mt-1'
                   : ''
-        } ${hasCardBg ? 'rounded-lg border p-2.5' : ''}`}
+        } ${hasCardBg ? 'rounded-lg border p-3' : ''}`}
         style={{
           backgroundColor: node.backgroundColor || undefined,
           borderColor: node.borderColor || undefined,
@@ -92,7 +92,7 @@ function FlexBubbleCard({ log }) {
         <div className="bg-white rounded-2xl overflow-hidden shadow-sm border border-black/10 max-w-[330px]">
           {bubble.header && (
             <div
-              className="px-4 py-3.5 flex flex-col gap-0.5"
+              className="px-4 py-3 flex flex-col gap-1"
               style={{ backgroundColor: bubble.header.backgroundColor || '#0F766E' }}
             >
               {(bubble.header.contents || []).map((node, idx) => renderFlexNode(node, idx))}
@@ -107,7 +107,7 @@ function FlexBubbleCard({ log }) {
 
           {bubble.footer && (
             <div
-              className="px-4 py-2.5 border-t border-[#E7E5E0]"
+              className="px-4 py-2 border-t border-[#E7E5E0]"
               style={{ backgroundColor: bubble.footer.backgroundColor || '#F7F6F3' }}
             >
               {(bubble.footer.contents || []).map((node, idx) => renderFlexNode(node, idx))}

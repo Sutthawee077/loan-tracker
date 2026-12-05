@@ -307,10 +307,10 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
               </div>
             </div>
 
-            <div className="sm:col-span-2 bg-[#F7F6F3] border border-[#E7E5E0] rounded-xl px-4 py-3 space-y-2">
+            <div className="sm:col-span-2 bg-[#F7F6F3] border border-[#E7E5E0] rounded-lg px-4 py-3 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-medium text-[#57534E]">
-                  <Calculator className="w-4 h-4 text-[#0F766E]" strokeWidth={1.5} />
+                  <Calculator className="w-4 h-4 text-[#78716C]" strokeWidth={1.5} />
                   <span>ยอดรวมทั้งสัญญา</span>
                 </div>
                 <span className="text-lg font-semibold font-figure text-[#0F766E]">
@@ -398,7 +398,7 @@ export default function LoanModal({ open, editingLoan, saving, onClose, onSubmit
             {isEditing && (
               <div className="sm:col-span-2">
                 <label htmlFor="loan_status" className="block text-xs font-medium text-[#57534E] mb-1">
-                  สถานะการชำระในฐานข้อมูล
+                  สถานะสัญญา
                 </label>
                 <select
                   id="loan_status"

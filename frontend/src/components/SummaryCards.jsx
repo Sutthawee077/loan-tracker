@@ -91,7 +91,7 @@ export default function SummaryCards({ summary, activeStatus, onSelectStatus }) 
                 {card.figure}
               </span>
               {card.unit && (
-                <span className="text-sm font-normal text-[#57534E] ml-1.5">
+                <span className="text-sm font-normal text-[#57534E] ml-2">
                   {card.unit}
                 </span>
               )}

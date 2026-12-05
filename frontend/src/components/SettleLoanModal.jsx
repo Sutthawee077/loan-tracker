@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { CheckCircle2, X, Check } from 'lucide-react';
+import { CheckCircle2, X } from 'lucide-react';
 import { formatCurrency } from '../utils/format';
 
 function getDefaultOption(loan) {
@@ -123,7 +123,7 @@ export default function SettleLoanModal({
         </div>
 
         {/* Remaining breakdown strip */}
-        <div className="mt-4 grid grid-cols-2 gap-2 bg-[#F7F6F3] border border-[#E7E5E0] rounded-xl p-3 text-xs">
+        <div className="mt-4 grid grid-cols-2 gap-2 bg-[#F7F6F3] border border-[#E7E5E0] rounded-lg p-3 text-xs">
           <div>
             <span className="block text-[#78716C]">เงินต้นคงเหลือ</span>
             <span
@@ -158,7 +158,7 @@ export default function SettleLoanModal({
                 aria-checked={isSelected}
                 disabled={option.disabled || loading}
                 onClick={() => setSelectedType(option.value)}
-                className={`w-full text-left rounded-xl border p-3 transition-colors flex items-start gap-3 ${
+                className={`w-full text-left rounded-lg border p-3 transition-colors flex items-start gap-3 ${
                   option.disabled
                     ? 'bg-[#FAFAF9] border-[#E7E5E0] opacity-60 cursor-not-allowed'
                     : isSelected
@@ -169,14 +169,17 @@ export default function SettleLoanModal({
                 <span
                   className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                     option.disabled
-                      ? 'bg-[#0F766E]/15 border-[#0F766E]/30 text-[#0F766E]'
+                      ? 'bg-[#F2F0EB] border-[#D6D3CD]'
                       : isSelected
-                        ? 'bg-[#0F766E] border-[#0F766E] text-white'
+                        ? 'bg-[#0F766E] border-[#0F766E]'
                         : 'bg-white border-[#D6D3CD]'
                   }`}
                 >
-                  {(isSelected || option.disabled) && (
-                    <Check className="w-3 h-3" strokeWidth={2} />
+                  {isSelected && !option.disabled && (
+                    <span className="w-2 h-2 rounded-full bg-white" />
+                  )}
+                  {option.disabled && (
+                    <span className="w-2 h-2 rounded-full bg-[#A8A29E]" />
                   )}
                 </span>
 

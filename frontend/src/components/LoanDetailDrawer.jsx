@@ -188,7 +188,7 @@ export default function LoanDetailDrawer({
                   {formatCurrency(loan.principal)}
                 </span>
                 {loan.principal_paid ? (
-                  <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 text-[11px] font-medium text-[#0F766E]">
+                  <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 text-[11px] font-medium text-[#0F766E]">
                     จ่ายต้นหมดแล้ว
                   </span>
                 ) : (
@@ -214,7 +214,7 @@ export default function LoanDetailDrawer({
                   {formatCurrency(loan.interest)}
                 </span>
                 {loan.interest_paid ? (
-                  <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 text-[11px] font-medium text-[#0F766E]">
+                  <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 text-[11px] font-medium text-[#0F766E]">
                     จ่ายดอกเบี้ยหมดแล้ว
                   </span>
                 ) : (
@@ -232,7 +232,7 @@ export default function LoanDetailDrawer({
                   {formatCurrency(loan.total_amount)}
                 </span>
                 {loan.status === 'PAID' && (
-                  <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-stone-200/75 text-[11px] font-medium text-[#57534E]">
+                  <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md bg-stone-200/75 text-[11px] font-medium text-[#57534E]">
                     จ่ายทั้งคู่เรียบร้อย
                   </span>
                 )}

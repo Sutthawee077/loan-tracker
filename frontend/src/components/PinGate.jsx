@@ -72,7 +72,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
           <div className="w-11 h-11 rounded-xl bg-[#0F766E]/10 border border-[#0F766E]/20 flex items-center justify-center text-[#0F766E] mb-4">
             <Lock className="w-4 h-4" strokeWidth={1.5} />
           </div>
-          <h1 className="text-xl font-semibold text-[#1C1917] tracking-tight">
+          <h1 className="text-xl font-semibold text-[#1C1917]">
             สมุดคุมเงินกู้
           </h1>
           <p className="text-sm text-[#57534E] mt-1">
@@ -99,7 +99,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
               }}
               placeholder="กรอกรหัส PIN"
               disabled={loading}
-              className="w-full h-12 px-4 text-center text-lg font-figure tracking-[0.3em] bg-[#FAFAF9] border border-[#E7E5E0] rounded-xl text-[#1C1917] placeholder:text-[#A8A29E] placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15 transition-colors"
+              className="w-full h-12 px-4 text-center text-lg font-figure tracking-[0.3em] bg-[#FAFAF9] border border-[#E7E5E0] rounded-lg text-[#1C1917] placeholder:text-[#A8A29E] placeholder:tracking-normal placeholder:text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15 transition-colors"
             />
           </div>
 
@@ -154,7 +154,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
           <button
             type="submit"
             disabled={loading || !pin}
-            className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:bg-[#0F766E]/40 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="w-full h-11 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:bg-[#0F766E]/40 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <span>{loading ? 'กำลังตรวจสอบ...' : 'ปลดล็อกเข้าใช้งาน'}</span>
             {!loading && <ArrowRight className="w-4 h-4" strokeWidth={1.5} />}
@@ -162,7 +162,7 @@ export default function PinGate({ demoMode, staticDemo = false, initialMessage, 
         </form>
 
         <div className="mt-5 pt-4 border-t border-[#E7E5E0] flex items-center justify-center gap-2 text-xs text-[#78716C]">
-          <ShieldCheck className="w-4 h-4 text-[#0F766E]" strokeWidth={1.5} />
+          <ShieldCheck className="w-4 h-4 text-[#78716C]" strokeWidth={1.5} />
           <span>
             {staticDemo
               ? `โหมดทดลองบนเบราว์เซอร์ • รหัส PIN ทดลอง: ${import.meta.env.VITE_DEMO_PIN || '123456'}`
